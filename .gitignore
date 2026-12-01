@@ -1,0 +1,12 @@
+# Logs privados de visitantes (PII / IPs / GeoIP) — NUNCA versionar!
+visits.json
+visits.json.tmp
+
+# Arquivos de ambiente, chaves e sistema operacional
+.env
+.env.*
+*.pem
+*.key
+*.log
+.DS_Store
+Thumbs.db
