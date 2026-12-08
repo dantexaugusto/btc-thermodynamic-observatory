@@ -19,7 +19,7 @@ import {
   SIMULATION_BOUNDS,
   clampSimulationParams,
   computeThermodynamics,
-} from './physics.js?v=9';
+} from './physics.js?v=10';
 import {
   fetchNetworkTelemetry,
   getCustomNodeUrl,
@@ -27,8 +27,8 @@ import {
   loadCachedTelemetry,
   loadSavedSimulationParams,
   saveSimulationParams,
-} from './adapters.js?v=9';
-import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=9';
+} from './adapters.js?v=10';
+import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=10';
 import I18N, {
   loadDict,
   getCurrentLang,
@@ -37,7 +37,7 @@ import I18N, {
   setLanguageLoading,
   t,
   DEFAULT_LANG,
-} from './i18n.js?v=9';
+} from './i18n.js?v=10';
 
 // Depois de tudo carregado, inicializar i18n
 if (typeof document !== 'undefined') {
@@ -71,6 +71,7 @@ const DEFAULT_PT_FMT = Object.freeze({
   'fmt.error_cached_fallback':
     'Operando sobre último estado válido salvo em localStorage.',
   'fmt.invalid_url': 'URL inválida.',
+  'fmt.err_invalid_protocol': 'O endpoint deve utilizar protocolo http:// ou https://',
   'fmt.block_height': '#{height}',
   'fmt.halving_countdown': 'Época #{epoch} • {blocks} blocos p/ halving',
   'fmt.block_subsidy': '{subsidy} BTC / bloco',
@@ -167,6 +168,7 @@ const DEFAULT_PT_FMT = Object.freeze({
   'fmt.tooltip_power': 'POTÊNCIA ATIVA:',
   'fmt.tooltip_power_full': '{gw} GW ({gjs} GJ/s)',
   'fmt.date_locale': 'pt-BR',
+  'fmt.qr_aria': 'QR Code Lightning ({mode}) para {address}',
   'header.btn_refresh': 'ATUALIZAR LEITURA',
   'donation.btn_copy': 'COPIAR ENDEREÇO',
   'donation.btn_copied': 'ENDEREÇO COPIADO ✓',
@@ -295,7 +297,11 @@ export function formatMetricsViewModel(calc, status = {}, dict = DEFAULT_PT_FMT)
         ? `${t(dict, 'fmt.cache_prefix')}${formatUtcTimestamp(status.timestamp, utcPlaceholder)}`
         : formatUtcTimestamp(status.timestamp, utcPlaceholder),
     telemetry_error_detail: status.error
-      ? t(dict, 'fmt.error_live_detail', { error: status.error })
+      ? t(dict, 'fmt.error_live_detail', {
+          error: status.errorI18nKey
+            ? t(dict, status.errorI18nKey)
+            : status.error,
+        })
       : t(dict, 'fmt.error_cached_fallback'),
 
     block_height: t(dict, 'fmt.block_height', {
@@ -1029,6 +1035,9 @@ function initObservatory() {
         const copyLabel = dict['donation.btn_copy'];
         if (copyLabel) btnCopyLightning.textContent = copyLabel;
       }
+      if (typeof updateLightningQr === 'function') {
+        updateLightningQr(currentQrMode);
+      }
       recomputeAndRender();
     } catch (err) {
       console.warn('[i18n] Failed to load dictionary for', lang, err);
@@ -1208,7 +1217,11 @@ function initObservatory() {
       } catch (err) {
         if (nodeFeedback) {
           nodeFeedback.textContent =
-            err instanceof Error ? err.message : t(state.dict, 'fmt.invalid_url');
+            err && typeof err === 'object' && err.i18nKey && state.dict[err.i18nKey]
+              ? t(state.dict, err.i18nKey)
+              : err instanceof Error
+                ? err.message
+                : t(state.dict, 'fmt.invalid_url');
           nodeFeedback.hidden = false;
         }
       }
@@ -1220,14 +1233,20 @@ function initObservatory() {
   const btnCopyLightning = document.getElementById('btn-copy-lightning');
   const linkOpenLightning = document.getElementById('link-open-lightning');
 
+  let currentQrMode = 'lud16';
+
   function updateLightningQr(mode = 'lud16') {
+    currentQrMode = mode;
     if (!qrContainer) return;
     const payload =
       mode === 'lnurl'
         ? `LIGHTNING:${lightningAddressToLnurl(LIGHTNING_DONATION_ADDRESS)}`
         : `lightning:${LIGHTNING_DONATION_ADDRESS}`;
     qrContainer.innerHTML = renderQrSvg(payload, {
-      ariaLabel: `QR Code Lightning (${mode.toUpperCase()}) para ${LIGHTNING_DONATION_ADDRESS}`,
+      ariaLabel: t(state.dict, 'fmt.qr_aria', {
+        mode: mode.toUpperCase(),
+        address: LIGHTNING_DONATION_ADDRESS,
+      }),
     });
     if (linkOpenLightning) {
       linkOpenLightning.href =

@@ -118,9 +118,18 @@ export function normalizeNodeUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return '';
   const trimmed = rawUrl.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
-  const parsed = new URL(trimmed);
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch (_) {
+    const err = new Error('Invalid URL');
+    err.i18nKey = 'fmt.invalid_url';
+    throw err;
+  }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('O endpoint deve utilizar protocolo http:// ou https://');
+    const err = new Error('Endpoint must use http:// or https:// protocol');
+    err.i18nKey = 'fmt.err_invalid_protocol';
+    throw err;
   }
   return parsed.toString().replace(/\/+$/, '');
 }
@@ -193,7 +202,7 @@ async function fetchWithTimeout(url, responseType = 'json', fetchImpl = fetch) {
       signal: controller.signal,
     });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status} em ${url}`);
+      throw new Error(`HTTP ${res.status} (${url})`);
     }
     return responseType === 'json' ? await res.json() : await res.text();
   } finally {
@@ -312,7 +321,9 @@ async function fetchFromCustomNode(customBaseUrl, cachedData, fetchImpl = fetch)
 
   const blockHeight = parseInt(String(heightText).trim(), 10);
   if (!Number.isFinite(blockHeight) || blockHeight < 0) {
-    throw new Error('Altura de bloco inválida retornada pelo Custom Node');
+    const err = new Error('Invalid block height returned by Custom Node');
+    err.i18nKey = 'fmt.err_invalid_height';
+    throw err;
   }
 
   // Try Mempool-compatible /v1 endpoints on custom node first; degrade cleanly to pure Esplora/Electrs
@@ -562,7 +573,9 @@ async function fetchFromPublicCascade(cachedData, fetchImpl = fetch) {
   }
 
   if (!Number.isFinite(blockHeight) || hashrateHs <= 0 || difficulty <= 0) {
-    throw new Error('Todas as fontes públicas de telemetria estão inacessíveis no momento');
+    const err = new Error('All public telemetry sources are currently unreachable');
+    err.i18nKey = 'fmt.err_all_sources_down';
+    throw err;
   }
 
   const prices =
@@ -631,6 +644,7 @@ export async function fetchNetworkTelemetry(options = {}) {
     };
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
+    const errorI18nKey = err && err.i18nKey ? err.i18nKey : null;
 
     if (cached && cached.data) {
       return {
@@ -642,6 +656,7 @@ export async function fetchNetworkTelemetry(options = {}) {
           endpointLabel: cached.endpointLabel || 'localStorage Cache',
           isCustomNode: Boolean(configuredNode),
           error: errorMessage,
+          errorI18nKey,
         },
       };
     }
@@ -657,6 +672,7 @@ export async function fetchNetworkTelemetry(options = {}) {
         endpointLabel: 'Offline Reference Baseline',
         isCustomNode: Boolean(configuredNode),
         error: errorMessage,
+        errorI18nKey,
       },
     };
   }

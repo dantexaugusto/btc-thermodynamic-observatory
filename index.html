@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Observatório Termodinâmico e Painel de Telemetria do Bitcoin — Correlação em tempo real entre potência elétrica, entropia, Limite de Landauer e segurança Proof-of-Work.">
+  <meta name="description" content="Observatório Termodinâmico e Painel de Telemetria do Bitcoin — Correlação em tempo real entre potência elétrica, entropia, Limite de Landauer e segurança Proof-of-Work." data-i18n-content="site_description">
   <title data-i18n-key="site_title">OBSERVATÓRIO TERMODINÂMICO DO BITCOIN // Telemetria PoW em Unidades SI</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23121316'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='bold' font-size='18' fill='%23fcfbf7'%3E₿%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
 </head>
 <body>
   <div class="instrument-frame">
@@ -22,8 +22,8 @@
         </div>
 
         <div class="language-selector">
-          <button class="lang-btn active" data-lang="pt-BR" title="Português Brasileiro">🇧🇷 PT</button>
-          <button class="lang-btn" data-lang="en" title="English">🇺🇸 EN</button>
+          <button class="lang-btn active" data-lang="pt-BR" title="Português Brasileiro" data-i18n-title="lang_btn_pt_title">🇧🇷 PT</button>
+          <button class="lang-btn" data-lang="en" title="English" data-i18n-title="lang_btn_en_title">🇺🇸 EN</button>
         </div>
 
         <div class="telemetry-controls">
@@ -113,11 +113,11 @@
         </div>
 
         <div class="how-it-works-bar tabular" role="note">
-          <span class="hiw-step"><strong>1. REDE AO VIVO:</strong> Hashrate + Preço Spot</span>
+          <span class="hiw-step" data-i18n-html="hiw_step_1"><strong>1. REDE AO VIVO:</strong> Hashrate + Preço Spot</span>
           <span class="hiw-op">×</span>
-          <span class="hiw-step"><strong>2. SEUS SLIDERS ABAIXO:</strong> Silício (<span class="math">η</span>) + Tarifa (<span class="math">C<sub>kWh</sub></span>)</span>
+          <span class="hiw-step" data-i18n-html="hiw_step_2"><strong>2. SEUS SLIDERS ABAIXO:</strong> Silício (<span class="math">η</span>) + Tarifa (<span class="math">C<sub>kWh</sub></span>)</span>
           <span class="hiw-op">=</span>
-          <span class="hiw-step"><strong>3. IMPACTO IMEDIATO:</strong> Veja nos visores abaixo de cada barra e nos Painéis 1–3</span>
+          <span class="hiw-step" data-i18n-html="hiw_step_3"><strong>3. IMPACTO IMEDIATO:</strong> Veja nos visores abaixo de cada barra e nos Painéis 1–3</span>
         </div>
 
         <div class="sliders-grid">
@@ -126,10 +126,10 @@
             <div class="control-top">
               <div>
                 <span class="slider-scope-badge scope-eta" data-i18n-key="slider_eta_scope">CONTROLA FÍSICA E ENERGIA (PAINÉIS 1, 2, 3 E GRÁFICO)</span>
-                <label for="slider-efficiency" class="control-title">
+                <label for="slider-efficiency" class="control-title" data-i18n-html="slider_eta_title">
                   1. Eficiência Média da Frota ASIC (<span class="math">η</span>)
                 </label>
-                <p class="control-desc">
+                <p class="control-desc" data-i18n-html="slider_eta_desc">
                   Quanta eletricidade as máquinas gastam para calcular 1 Terahash (<span class="math">10¹²</span> hashes). Menos <span class="math">J/TH</span> = máquinas mais modernas e menor gasto em GW.
                 </p>
               </div>
@@ -165,7 +165,7 @@
             <!-- VISOR IMEDIATO DO SLIDER 1 -->
             <div class="impact-drawer" aria-live="polite">
               <div class="impact-drawer-header tabular">
-                <span>VALORES ALTERADOS AO ARRASTAR <span class="math">η</span>:</span>
+                <span data-i18n-html="impact_drawer_header_eta">VALORES ALTERADOS AO ARRASTAR <span class="math">η</span>:</span>
                 <span class="impact-hint" data-i18n-key="impact_hint">Atualização em tempo real</span>
               </div>
               <div class="impact-grid tabular">
@@ -194,10 +194,10 @@
             <div class="control-top">
               <div>
                 <span class="slider-scope-badge scope-cost" data-i18n-key="slider_cost_scope">CONTROLA CUSTO EM DÓLAR E REAL (PAINÉIS 2 E 3)</span>
-                <label for="slider-tariff" class="control-title">
+                <label for="slider-tariff" class="control-title" data-i18n-html="slider_cost_title">
                   2. Tarifa Elétrica Média Global (<span class="math">C<sub>kWh</sub></span>)
                 </label>
-                <p class="control-desc">
+                <p class="control-desc" data-i18n-html="slider_cost_desc">
                   Preço médio pago por kWh. Não muda os Gigawatts físicos, mas define o <strong>custo de produzir 1 BTC</strong> e se os mineradores operam no lucro ou prejuízo.
                 </p>
               </div>
@@ -236,7 +236,7 @@
             <!-- VISOR IMEDIATO + TERMÔMETRO DO SLIDER 2 -->
             <div class="impact-drawer" id="sim-cost-drawer" data-regime="SURPLUS" aria-live="polite">
               <div class="impact-drawer-header tabular">
-                <span>VALORES ALTERADOS AO ARRASTAR <span class="math">C<sub>kWh</sub></span>:</span>
+                <span data-i18n-html="impact_drawer_header_cost">VALORES ALTERADOS AO ARRASTAR <span class="math">C<sub>kWh</sub></span>:</span>
                 <span class="regime-tag" data-metric="sim_impact_regime">---</span>
               </div>
 
@@ -284,11 +284,11 @@
           <div class="chart-legend tabular">
             <span class="legend-item">
               <i class="swatch swatch-hash"></i>
-              Média 30d (Fixo/Rede): <strong data-metric="chart_avg_hashrate">---</strong> (Pico: <span data-metric="chart_peak_hashrate">---</span>)
+              <span data-i18n-key="chart_legend_avg_hashrate">Média 30d (Fixo/Rede):</span> <strong data-metric="chart_avg_hashrate">---</strong> <span data-i18n-key="chart_legend_peak">(Pico:</span> <span data-metric="chart_peak_hashrate">---</span>)
             </span>
             <span class="legend-item">
               <i class="swatch swatch-power"></i>
-              Potência Média [η]: <strong data-metric="chart_avg_power_gw">---</strong> (Pico: <span data-metric="chart_peak_power_gw">---</span>)
+              <span data-i18n-key="chart_legend_avg_power">Potência Média [η]:</span> <strong data-metric="chart_avg_power_gw">---</strong> <span data-i18n-key="chart_legend_peak">(Pico:</span> <span data-metric="chart_peak_power_gw">---</span>)
             </span>
           </div>
         </div>
@@ -307,7 +307,7 @@
             <h2 id="panel1-heading" data-i18n-key="panel1_title">Potência Instantânea, Conservação de Energia e Exportação de Entropia</h2>
           </div>
           <div class="equation-pill">
-            <code>P<sub>rede</sub> [W] = H [TH/s] × η [J/TH] &nbsp;|&nbsp; ΔU = Q − W ⇒ Q̇ ≈ P<sub>rede</sub></code>
+            <code data-i18n-html="panel1_formula">P<sub>rede</sub> [W] = H [TH/s] × η [J/TH] &nbsp;|&nbsp; ΔU = Q − W ⇒ Q̇ ≈ P<sub>rede</sub></code>
           </div>
         </div>
 
@@ -326,12 +326,12 @@
 
           <article class="metric-card metric-card-accent" data-coupled="eta">
             <div class="card-header-inline">
-              <span class="metric-tag">POTÊNCIA ELÉTRICA ATIVA (P<sub>rede</sub>)</span>
+              <span class="metric-tag" data-i18n-html="card_power_tag">POTÊNCIA ELÉTRICA ATIVA (P<sub>rede</sub>)</span>
               <span class="coupling-pill pill-eta" data-i18n-key="pill_slider_1">SLIDER 1 [η]</span>
             </div>
             <div class="metric-primary tabular" data-metric="network_power_gw">---</div>
             <div class="metric-secondary tabular" data-metric="network_power_annual_twh">---</div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_power_note">
               Demanda instantânea em regime contínuo acoplada diretamente à eficiência média selecionada (<span class="math">η</span>).
             </p>
           </article>
@@ -343,7 +343,7 @@
             </div>
             <div class="metric-primary tabular" data-metric="thermal_dissipation_gjs">---</div>
             <div class="metric-secondary tabular" data-metric="entropy_export_rate">---</div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_thermal_note">
               Pela 1ª Lei (<span class="math">1 GW = 1 GJ/s</span>), ~100% da potência elétrica vira calor. A ASIC atua como um <strong>transdutor termodinâmico</strong>: dissipa energia efêmera em calor para exportar entropia (2ª Lei) e cristalizar ordem informacional irreversível.
             </p>
           </article>
@@ -373,15 +373,15 @@
             <h2 id="panel2-heading" data-i18n-key="panel2_title">Lastro Termodinâmico por Bloco, Bitcoin e Satoshi</h2>
           </div>
           <div class="equation-pill">
-            <code>E<sub>bloco</sub> = P<sub>rede</sub> × 600 s &nbsp;|&nbsp; e<sub>BTC</sub> = E<sub>dia</sub> / (144 × Subsídio(h))</code>
+            <code data-i18n-html="panel2_formula">E<sub>bloco</sub> = P<sub>rede</sub> × 600 s &nbsp;|&nbsp; e<sub>BTC</sub> = E<sub>dia</sub> / (144 × Subsídio(h))</code>
           </div>
         </div>
 
         <div class="metrics-grid metrics-grid-4">
           <article class="metric-card" data-coupled="both">
             <div class="card-header-inline">
-              <span class="metric-tag">TRABALHO FÍSICO / BLOCO (E<sub>bloco</sub>)</span>
-              <span class="coupling-pill pill-both">SLIDERS [η + C<sub>kWh</sub>]</span>
+              <span class="metric-tag" data-i18n-html="card_block_tag">TRABALHO FÍSICO / BLOCO (E<sub>bloco</sub>)</span>
+              <span class="coupling-pill pill-both" data-i18n-html="pill_both">SLIDERS [η + C<sub>kWh</sub>]</span>
             </div>
             <div class="metric-primary tabular" data-metric="block_energy_gj">---</div>
             <div class="metric-secondary tabular">
@@ -389,7 +389,7 @@
               <span class="sep">•</span>
               <span data-metric="block_electric_cost_usd">---</span>
             </div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_block_note">
               Energia física acumulada em ~10 minutos (<span class="math">600 s</span>) para selar um único bloco na cadeia principal.
             </p>
           </article>
@@ -401,7 +401,7 @@
             </div>
             <div class="metric-primary tabular" data-metric="energy_per_btc_mwh">---</div>
             <div class="metric-secondary tabular" data-metric="energy_per_btc_gj">---</div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_marginal_note">
               Razão entre o consumo diário (<span class="tabular" data-metric="daily_energy_mwh">---</span>) e a emissão programática vigente pós-halving.
             </p>
           </article>
@@ -421,7 +421,7 @@
           <article class="metric-card metric-card-floor" id="floor-comparison-card" data-coupled="both">
             <div class="card-header-inline">
               <span class="metric-tag" data-i18n-key="card_floor_tag">PISO TERMODINÂMICO ELÉTRICO</span>
-              <span class="coupling-pill pill-both">SLIDERS [η + C<sub>kWh</sub>]</span>
+              <span class="coupling-pill pill-both" data-i18n-html="pill_both">SLIDERS [η + C<sub>kWh</sub>]</span>
             </div>
             <div class="metric-primary tabular" data-metric="marginal_cost_usd">---</div>
             <div class="metric-secondary tabular">
@@ -434,7 +434,7 @@
                 <strong data-metric="price_to_floor_ratio">---</strong>
                 <span data-metric="price_floor_spread">---</span>
               </div>
-              <p class="metric-note">
+              <p class="metric-note" data-i18n-html="card_floor_note">
                 Custo elétrico puro de produção (<span class="math">kWh/BTC × C<sub>kWh</sub></span>) frente ao preço spot atual, excluindo CAPEX de silício e infraestrutura.
               </p>
             </div>
@@ -450,7 +450,7 @@
             <h2 id="panel3-heading" data-i18n-key="panel3_title">A Muralha Termodinâmica, Assimetria do Silício e Limite de Landauer</h2>
           </div>
           <div class="equation-pill">
-            <code>E<sub>L</sub> = k<sub>B</sub> · T · ln(2) ≈ 2,87 × 10⁻²¹ J (a 300 K)</code>
+            <code data-i18n-html="panel3_formula">E<sub>L</sub> = k<sub>B</sub> · T · ln(2) ≈ 2,87 × 10⁻²¹ J (a 300 K)</code>
           </div>
         </div>
 
@@ -458,7 +458,7 @@
           <article class="metric-card" data-coupled="both">
             <div class="card-header-inline">
               <span class="metric-tag" data-i18n-key="card_attack_1h_tag">ATAQUE DE 1 HORA (REORG 6 BLOCOS)</span>
-              <span class="coupling-pill pill-both">SLIDERS [η + C<sub>kWh</sub>]</span>
+              <span class="coupling-pill pill-both" data-i18n-html="pill_both">SLIDERS [η + C<sub>kWh</sub>]</span>
             </div>
             <div class="dual-readout tabular">
               <div>
@@ -514,12 +514,12 @@
                 <strong class="metric-primary-sm" data-metric="energy_per_hash_pj">---</strong>
               </div>
               <div>
-                <span class="sub-kicker">Razão E<sub>hash</sub> / E<sub>L</sub></span>
+                <span class="sub-kicker" data-i18n-html="landauer_ratio_kicker">Razão E<sub>hash</sub> / E<sub>L</sub></span>
                 <strong class="metric-primary-sm" data-metric="landauer_ratio">---</strong>
               </div>
             </div>
             <div class="metric-secondary tabular" data-metric="landauer_orders">---</div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_landauer_note">
               O Princípio de Landauer define o custo mínimo imposto pelas leis da física para apagar 1 bit de informação (<span class="math">k<sub>B</sub>T ln 2</span>). Como um hash SHA-256d comuta milhares de portas lógicas irreversíveis, o silício moderno já opera a poucas ordens de grandeza da fronteira atômica fundamental.
             </p>
           </article>
@@ -538,14 +538,14 @@
           </div>
         </div>
 
-        <p class="ai-pow-intro">
+        <p class="ai-pow-intro" data-i18n-html="ai_pow_intro">
           Agentes autônomos de Inteligência Artificial e a robótica comprimem exponencialmente o custo marginal de produzir informação, código, análises e manufatura padronizada em direção a zero. Em um regime de abundância sintética infinita, tudo o que pode ser copiado ou inferido por software perde escassez econômica — exceto o <strong>Reator Termodinâmico do Bitcoin</strong>, cujo piso físico é incompressível perante a Primeira e a Segunda Leis da Termodinâmica.
         </p>
 
         <!-- BLOCO A: COMPARADOR DE DENSIDADE ENERGÉTICA (IA VS. POW) & HURDLE RATE -->
         <div class="subblock-header tabular">
           <span data-i18n-key="block_a_title">BLOCO A // DENSIDADE ENERGÉTICA POR UNIDADE E TAXA DE OBSTÁCULO MONETÁRIA</span>
-          <span>ACOPLADO EM TEMPO REAL AOS SLIDERS [η] E [C<sub>kWh</sub>]</span>
+          <span data-i18n-html="block_a_scope">ACOPLADO EM TEMPO REAL AOS SLIDERS [η] E [C<sub>kWh</sub>]</span>
         </div>
 
         <div class="metrics-grid metrics-grid-4">
@@ -556,7 +556,7 @@
             </div>
             <div class="metric-primary tabular" data-metric="joules_per_sat">---</div>
             <div class="metric-secondary tabular" data-metric="joules_per_sat_sub">---</div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_sat_energy_note">
               Pedágio termodinâmico real exigido no bloco atual (<span class="math">P<sub>rede</sub> × 86.400 / Emissão<sub>sats</sub></span>) para selar 1 único satoshi sem possibilidade de atalho algorítmico.
             </p>
           </article>
@@ -568,7 +568,7 @@
             </div>
             <div class="metric-primary tabular" data-metric="ai_tokens_per_sat">---</div>
             <div class="metric-secondary tabular" data-metric="ai_tokens_per_sat_sub">---</div>
-            <p class="metric-note">
+            <p class="metric-note" data-i18n-html="card_ai_inference_note">
               Quantidade de tokens de texto/código que um LLM moderno (~<span class="math">0,5 J/token</span> em aceleradores dedicados; faixa <span class="math">0,3–1,0 J</span>) gera com a mesma energia de 1 satoshi.
             </p>
           </article>
@@ -576,7 +576,7 @@
           <article class="metric-card" data-coupled="both">
             <div class="card-header-inline">
               <span class="metric-tag" data-i18n-key="card_scarcity_ratio_tag">RAZÃO DE ESCASSEZ (POW : IA)</span>
-              <span class="coupling-pill pill-both">SLIDERS [η + C<sub>kWh</sub>]</span>
+              <span class="coupling-pill pill-both" data-i18n-html="pill_both">SLIDERS [η + C<sub>kWh</sub>]</span>
             </div>
             <div class="metric-primary tabular" data-metric="ai_compute_cost_ratio">---</div>
             <div class="metric-secondary tabular" data-metric="ai_compute_cost_ratio_sub">---</div>
@@ -588,7 +588,7 @@
           <article class="metric-card metric-card-floor" data-coupled="both">
             <div class="card-header-inline">
               <span class="metric-tag" data-i18n-key="card_hurdle_tag">HURDLE RATE FIAT (7% A.A. / 10 ANOS)</span>
-              <span class="coupling-pill pill-both">SLIDERS [η + C<sub>kWh</sub>]</span>
+              <span class="coupling-pill pill-both" data-i18n-html="pill_both">SLIDERS [η + C<sub>kWh</sub>]</span>
             </div>
             <div class="metric-primary tabular" data-metric="fiat_hurdle_10y">---</div>
             <div class="metric-secondary tabular" data-metric="btc_vs_fiat_inflation">---</div>
@@ -606,8 +606,8 @@
         <!-- BLOCO B: DIAGRAMA COMPARATIVO EM SVG NATIVO (ZERO DEPENDÊNCIAS) -->
         <div class="divergence-block" data-coupled="both">
           <div class="subblock-header tabular">
-            <span>BLOCO B // DIVERGÊNCIA ESTRUTURAL: DEFLAÇÃO DA IA (C<sub>info</sub> → 0) VS. ESCADA DE HALVINGS POW</span>
-            <span>PROJEÇÃO DE 3 CICLOS QUADRIENAIS (MANTENDO H, η E C<sub>kWh</sub> ATUAIS)</span>
+            <span data-i18n-html="block_b_subblock_1">BLOCO B // DIVERGÊNCIA ESTRUTURAL: DEFLAÇÃO DA IA (C<sub>info</sub> → 0) VS. ESCADA DE HALVINGS POW</span>
+            <span data-i18n-html="block_b_subblock_2">PROJEÇÃO DE 3 CICLOS QUADRIENAIS (MANTENDO H, η E C<sub>kWh</sub> ATUAIS)</span>
           </div>
 
           <div class="divergence-grid">
@@ -675,7 +675,7 @@
                   stroke-dasharray="7 5"
                 />
                 <circle cx="64" cy="78" r="3.5" fill="#1e3a8a" />
-                <text x="82" y="72" fill="#1e3a8a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">
+                <text x="82" y="72" fill="#1e3a8a" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" data-i18n-key="svg_ai_curve">
                   Custo Marginal IA &amp; Robótica (lim C_info → 0)
                 </text>
 
@@ -710,16 +710,16 @@
             <div class="reactor-manifesto">
               <span class="essay-num" data-i18n-key="reactor_index">SÍNTESE FÍSICA // O REATOR TERMODINÂMICO</span>
               <h3 data-i18n-key="reactor_title">O Único Piso Incompressível na Era da Abundância Sintética</h3>
-              <p>
+              <p data-i18n-html="reactor_para1">
                 Enquanto um cluster de IA sintetiza milhares de páginas de código, contratos ou identidades digitais em segundos consumindo frações de Joule por token, <strong>nenhuma superinteligência pode comprimir matematicamente o SHA-256d</strong> sem dissipar Joules reais no universo.
               </p>
-              <p>
+              <p data-i18n-html="reactor_para2">
                 O protocolo do Bitcoin opera como um <strong>Reator Termodinâmico Global</strong>: ele absorve watts brutos da malha elétrica planetária e os transmuta em propriedade digital de escassez absoluta — imune à entropia política, à expansão monetária fiduciária e à inflação informacional das máquinas.
               </p>
               <div class="reactor-legend tabular">
-                <div><i class="line-key key-pow"></i> <strong>Linha Sólida (Bitcoin PoW):</strong> Lastro em Joules/BTC dobra a cada 210.000 blocos.</div>
-                <div><i class="line-key key-ai"></i> <strong>Linha Tracejada (IA &amp; Robótica):</strong> Custo marginal do trabalho cognitivo/industrial converge a zero.</div>
-                <div><i class="line-key key-fiat"></i> <strong>Linha Pontilhada (Fiat 7% a.a.):</strong> Diluição contínua da energia vital poupada.</div>
+                <div data-i18n-html="reactor_legend_pow"><i class="line-key key-pow"></i> <strong>Linha Sólida (Bitcoin PoW):</strong> Lastro em Joules/BTC dobra a cada 210.000 blocos.</div>
+                <div data-i18n-html="reactor_legend_ai"><i class="line-key key-ai"></i> <strong>Linha Tracejada (IA &amp; Robótica):</strong> Custo marginal do trabalho cognitivo/industrial converge a zero.</div>
+                <div data-i18n-html="reactor_legend_fiat"><i class="line-key key-fiat"></i> <strong>Linha Pontilhada (Fiat 7% a.a.):</strong> Diluição contínua da energia vital poupada.</div>
               </div>
             </div>
           </div>
@@ -757,74 +757,74 @@
               <tbody>
                 <tr>
                   <td>
-                    <span class="cell-axis">Custo Marginal de Replicação</span>
-                    Colapsando exponencialmente via agentes autônomos de IA e robótica humanoide (<span class="math">C → 0</span>).
+                    <span class="cell-axis" data-i18n-key="matrix_r1_c1_axis">Custo Marginal de Replicação</span>
+                    <span data-i18n-html="matrix_r1_c1_body">Colapsando exponencialmente via agentes autônomos de IA e robótica humanoide (<span class="math">C → 0</span>).</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Custo Marginal de Criação</span>
-                    Zero energético: trilhões emitidos por alteração de registro contábil e decreto político.
+                    <span class="cell-axis" data-i18n-key="matrix_r1_c2_axis">Custo Marginal de Criação</span>
+                    <span data-i18n-key="matrix_r1_c2_body">Zero energético: trilhões emitidos por alteração de registro contábil e decreto político.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Custo Marginal de Extração</span>
-                    Positivo (mineração geológica / construção civil), porém oferta elástica frente a alta de preço.
+                    <span class="cell-axis" data-i18n-key="matrix_r1_c3_axis">Custo Marginal de Extração</span>
+                    <span data-i18n-key="matrix_r1_c3_body">Positivo (mineração geológica / construção civil), porém oferta elástica frente a alta de preço.</span>
                   </td>
                   <td class="col-btc-cell">
-                    <span class="cell-axis">Custo Marginal Termodinâmico</span>
-                    <strong>Incompressível e crescente:</strong> exige dissipação real de <span data-metric="matrix_btc_j_sat">---</span> e ajuste automático de dificuldade.
+                    <span class="cell-axis" data-i18n-key="matrix_r1_c4_axis">Custo Marginal Termodinâmico</span>
+                    <span data-i18n-html="matrix_r1_c4_body"><strong>Incompressível e crescente:</strong> exige dissipação real de <span data-metric="matrix_btc_j_sat">---</span> e ajuste automático de dificuldade.</span>
                   </td>
                 </tr>
                 <tr>
                   <td>
-                    <span class="cell-axis">Dinâmica de Oferta</span>
-                    Expansão ilimitada de instâncias sintéticas operando 24/7 na velocidade da eletricidade.
+                    <span class="cell-axis" data-i18n-key="matrix_r2_axis">Dinâmica de Oferta</span>
+                    <span data-i18n-key="matrix_r2_c1_body">Expansão ilimitada de instâncias sintéticas operando 24/7 na velocidade da eletricidade.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Dinâmica de Oferta</span>
-                    Expansão estrutural média de ~7% ao ano; perda de ~49,2% do poder de compra a cada década.
+                    <span class="cell-axis" data-i18n-key="matrix_r2_axis">Dinâmica de Oferta</span>
+                    <span data-i18n-key="matrix_r2_c2_body">Expansão estrutural média de ~7% ao ano; perda de ~49,2% do poder de compra a cada década.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Dinâmica de Oferta</span>
-                    Ouro expande ~1,5%–2% a.a. (mais risco futuro de mineração espacial/oceânica); imóveis sofrem depreciação e expansão vertical.
+                    <span class="cell-axis" data-i18n-key="matrix_r2_axis">Dinâmica de Oferta</span>
+                    <span data-i18n-key="matrix_r2_c3_body">Ouro expande ~1,5%–2% a.a. (mais risco futuro de mineração espacial/oceânica); imóveis sofrem depreciação e expansão vertical.</span>
                   </td>
                   <td class="col-btc-cell">
-                    <span class="cell-axis">Dinâmica de Oferta</span>
-                    <strong>Teto matemático absoluto (21 milhões):</strong> <span data-metric="matrix_btc_inflation">---</span>, caindo pela metade a cada 210.000 blocos.
+                    <span class="cell-axis" data-i18n-key="matrix_r2_axis">Dinâmica de Oferta</span>
+                    <span data-i18n-html="matrix_r2_c4_body"><strong>Teto matemático absoluto (21 milhões):</strong> <span data-metric="matrix_btc_inflation">---</span>, caindo pela metade a cada 210.000 blocos.</span>
                   </td>
                 </tr>
                 <tr>
                   <td>
-                    <span class="cell-axis">Efeito da Era da IA</span>
-                    Desmonetização progressiva de salários puramente informacionais, burocráticos e repetitivos.
+                    <span class="cell-axis" data-i18n-key="matrix_r3_axis">Efeito da Era da IA</span>
+                    <span data-i18n-key="matrix_r3_c1_body">Desmonetização progressiva de salários puramente informacionais, burocráticos e repetitivos.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Efeito da Era da IA</span>
-                    Pressão fiscal e estímulos monetários aceleram a diluição silenciosa da poupança salarial.
+                    <span class="cell-axis" data-i18n-key="matrix_r3_axis">Efeito da Era da IA</span>
+                    <span data-i18n-key="matrix_r3_c2_body">Pressão fiscal e estímulos monetários aceleram a diluição silenciosa da poupança salarial.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Efeito da Era da IA</span>
-                    Escassos no espaço físico, mas imobilizados geograficamente em jurisdições tributárias locais.
+                    <span class="cell-axis" data-i18n-key="matrix_r3_axis">Efeito da Era da IA</span>
+                    <span data-i18n-key="matrix_r3_c3_body">Escassos no espaço físico, mas imobilizados geograficamente em jurisdições tributárias locais.</span>
                   </td>
                   <td class="col-btc-cell">
-                    <span class="cell-axis">Efeito da Era da IA</span>
-                    <strong>Moeda nativa de máquinas e humanos:</strong> absorve toda a deflação produtiva da IA em poder de compra real.
+                    <span class="cell-axis" data-i18n-key="matrix_r3_axis">Efeito da Era da IA</span>
+                    <span data-i18n-html="matrix_r3_c4_body"><strong>Moeda nativa de máquinas e humanos:</strong> absorve toda a deflação produtiva da IA em poder de compra real.</span>
                   </td>
                 </tr>
                 <tr>
                   <td>
-                    <span class="cell-axis">Portabilidade e Custódia</span>
-                    Atrelado à biologia e ao fuso horário individual; não estocável diretamente no tempo.
+                    <span class="cell-axis" data-i18n-key="matrix_r4_c1_axis">Portabilidade e Custódia</span>
+                    <span data-i18n-key="matrix_r4_c1_body">Atrelado à biologia e ao fuso horário individual; não estocável diretamente no tempo.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Portabilidade e Custódia</span>
-                    Dependente de intermediários bancários, censurável, sujeito a controles de capital e bail-ins.
+                    <span class="cell-axis" data-i18n-key="matrix_r4_c2_axis">Portabilidade e Custódia</span>
+                    <span data-i18n-key="matrix_r4_c2_body">Dependente de intermediários bancários, censurável, sujeito a controles de capital e bail-ins.</span>
                   </td>
                   <td>
-                    <span class="cell-axis">Portabilidade e Custódia</span>
-                    Pesados, imóveis, custosos de auditar/transportar e expostos a tripla tributação ou confisco físico.
+                    <span class="cell-axis" data-i18n-key="matrix_r4_c3_axis">Portabilidade e Custódia</span>
+                    <span data-i18n-key="matrix_r4_c3_body">Pesados, imóveis, custosos de auditar/transportar e expostos a tripla tributação ou confisco físico.</span>
                   </td>
                   <td class="col-btc-cell">
-                    <span class="cell-axis">Portabilidade e Soberania</span>
-                    <strong>Teletransportável na velocidade da luz:</strong> auditável em milissegundos, autocustódia criptográfica sem intermediários.
+                    <span class="cell-axis" data-i18n-key="matrix_r4_c4_axis">Portabilidade e Soberania</span>
+                    <span data-i18n-html="matrix_r4_c4_body"><strong>Teletransportável na velocidade da luz:</strong> auditável em milissegundos, autocustódia criptográfica sem intermediários.</span>
                   </td>
                 </tr>
               </tbody>
@@ -847,10 +847,10 @@
           <article class="essay-card">
             <span class="essay-num" data-i18n-key="essay1_num">ENSAIO I // ESCALA CIVILIZACIONAL</span>
             <h3 data-i18n-key="essay1_title">O Dinheiro como Energia Canalizada</h3>
-            <p>
+            <p data-i18n-key="essay1_para1">
               Na escala biofísica de Nikolai Kardashev, o progresso e a soberania de qualquer civilização são medidos pela sua capacidade de capturar, armazenar e coordenar fluxos de energia. Ao longo da história, o dinheiro legítimo sempre operou como um vetor de conservação do tempo humano e do trabalho metabólico já realizado.
             </p>
-            <p>
+            <p data-i18n-key="essay1_para2">
               Regimes fiduciários romperam esse vínculo físico: quando unidades monetárias são criadas por decreto com custo marginal energético igual a zero, dilui-se silenciosamente o tempo de vida poupado por milhões de pessoas. No protocolo do Bitcoin, nenhuma unidade pode ser conjurada politicamente; cada satoshi exige dissipação energética mensurável, verificável por qualquer observador independente em alguns milissegundos.
             </p>
           </article>
@@ -858,10 +858,10 @@
           <article class="essay-card">
             <span class="essay-num" data-i18n-key="essay2_num">ENSAIO II // 2ª LEI E NEGUENTROPIA</span>
             <h3 data-i18n-key="essay2_title">Alquimia Termodinâmica: De Energia Efêmera a Ordem Pura</h3>
-            <p>
+            <p data-i18n-html="essay2_para1">
               A energia elétrica não fica "armazenada dentro" de um bloco como em uma bateria química — isso violaria a física elementar. O que ocorre na mineração Proof-of-Work é uma <strong>transmutação termodinâmica de estado</strong> regida pela Segunda Lei de Clausius e Boltzmann.
             </p>
-            <p>
+            <p data-i18n-html="essay2_para2">
               A rede absorve eletricidade bruta, muitas vezes remota, sazonal ou desperdiçada na natureza (<em>stranded hydro</em>, vertedouros, gás metano de flare), dissipa calor para o universo (<span class="math">ΔS<sub>ext</sub> &gt; 0</span>) e, em contrapartida, reduz localmente a entropia informacional (<span class="math">ΔS<sub>info</sub> &lt; 0</span>). O hash válido com dezenas de zeros iniciais não contém a energia passada: ele é a cicatriz matemática eterna e infalsificável de que o trabalho físico de fato aconteceu.
             </p>
           </article>
@@ -869,10 +869,10 @@
           <article class="essay-card">
             <span class="essay-num" data-i18n-key="essay3_num">ENSAIO III // CÚPULA CIBERNÉTICA NA ERA DA IA</span>
             <h3 data-i18n-key="essay3_title">A "Máquina da Verdade" contra a Falsificação de Custo Zero</h3>
-            <p>
+            <p data-i18n-key="essay3_para1">
               Vivemos a transição para um ciberespaço saturado por Inteligência Artificial generativa capaz de fabricar textos, vozes, vídeos, identidades sintéticas e consensos aparentes a custo marginal próximo de zero. Em um ambiente onde a ilusão informacional é gratuita, sistemas ancorados apenas em declarações de autoridade ou votos digitais tornam-se estruturalmente vulneráveis.
             </p>
-            <p>
+            <p data-i18n-html="essay3_para2">
               A potência medida neste painel em <strong>Exahashes por segundo</strong> e <strong>Gigawatts</strong> constitui uma <em>Cúpula Cibernética</em> (Cyber Dome): uma muralha de energia criptografada que ancora registros, carimbos de tempo, chaves e propriedade digital diretamente no mundo físico, fora do alcance de ataques puramente lógicos ou sintéticos.
             </p>
           </article>
@@ -880,10 +880,10 @@
           <article class="essay-card">
             <span class="essay-num" data-i18n-key="essay4_num">ENSAIO IV // RESSONÂNCIA E LEI NATURAL</span>
             <h3 data-i18n-key="essay4_title">Alinhamento sem Intermediários</h3>
-            <p>
+            <p data-i18n-key="essay4_para1">
               Instituições humanas exigem vigilância perpétua porque o custo de corromper uma regra contábil privada é infinitamente menor do que o benefício de fazê-lo. O ajuste automático de dificuldade a cada 2.016 blocos substitui a virtude moral de árbitros pelo feedback homeostático de um relógio termodinâmico.
             </p>
-            <p>
+            <p data-i18n-key="essay4_para2">
               Se a potência global dobrar, a dificuldade dobra; se metade das máquinas desligar, o sistema se recalibra sozinho sem comitês centrais. A verdade contábil emerge da ressonância estrita entre incentivos econômicos abertos, assimetria criptográfica e a lei da conservação da energia.
             </p>
           </article>
@@ -949,7 +949,7 @@
         <span data-i18n-key="footer_own_node">VERIFICÁVEL VIA NODE PRÓPRIO</span>
       </div>
       <div class="footer-right tabular">
-        <span>CONSTANTE DE BOLTZMANN k<sub>B</sub> = 1,380649 × 10⁻²³ J·K⁻¹</span>
+        <span data-i18n-html="footer_boltzmann">CONSTANTE DE BOLTZMANN k<sub>B</sub> = 1,380649 × 10⁻²³ J·K⁻¹</span>
       </div>
     </footer>
   </div>
@@ -966,7 +966,7 @@
       </div>
 
       <div class="dialog-body">
-        <p class="dialog-lead">
+        <p class="dialog-lead" data-i18n-html="modal_dialog_lead">
           Aponte o observatório para uma instância própria do <strong>Mempool</strong>, <strong>Esplora</strong> ou <strong>Electrs</strong> (ex: via rede local, túnel Cloudflare ou WireGuard) para validar a altura da cadeia e a dificuldade diretamente contra o seu próprio node Bitcoin.
         </p>
 
@@ -988,7 +988,7 @@
           <code>https://esplora.meunode.local/api</code>
         </div>
 
-        <p class="dialog-hint">
+        <p class="dialog-hint" data-i18n-html="modal_dialog_hint">
           Compatibilidade automática: se o seu servidor for um <strong>Electrs/Esplora puro</strong> (sem rotas <code>/v1/mining/*</code>), o adaptador inspecionará diretamente o cabeçalho do bloco topo (<code>/blocks/tip/hash</code> e <code>/block/:hash</code>) para extrair os <code>bits</code> e a dificuldade real. Deixe em branco para usar o endpoint público padrão.
         </p>
 
@@ -1005,6 +1005,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="./js/main.js?v=9"></script>
+  <script type="module" src="./js/main.js?v=10"></script>
 </body>
 </html>

@@ -44,7 +44,7 @@ const I18N = {
     }
     // Encontrar elementos com atributos data-i18n-*
     this.elementsToTranslate = Array.from(document.querySelectorAll(
-      '[data-i18n-key], [data-i18n-title], [data-i18n-placeholder], [data-i18n-aria-label]'
+      '[data-i18n-key], [data-i18n-html], [data-i18n-title], [data-i18n-placeholder], [data-i18n-aria-label]'
     ));
   },
 
@@ -52,16 +52,26 @@ const I18N = {
     if (typeof document === 'undefined') return;
     const dict = customDict || this.translations[this.currentLang] || {};
 
-    if (!this.elementsToTranslate.length) {
-      this.detectElements();
-    }
+    // Re-detectar sempre que atualizamos a página: elementos podem ter sido
+    // adicionados (ex: QR Code SVG) após a primeira detecção.
+    this.detectElements();
 
     this.elementsToTranslate.forEach((element) => {
-      // Atualizar texto
+      // Atualizar texto puro (textContent — seguro contra XSS)
       if (element.dataset.i18nKey) {
         const key = element.dataset.i18nKey;
         if (dict[key]) {
           element.textContent = dict[key];
+        }
+      }
+      // Atualizar HTML interno (para strings com <strong>, <sub>, <code>, <span>
+      // ou spans [data-metric] inline que o loop render() repopula logo em seguida).
+      // Os valores vêm de JSONs locais do próprio projeto (mesma origem), não de
+      // input do usuário, então innerHTML é controlado pelo autor do site.
+      if (element.dataset.i18nHtml) {
+        const key = element.dataset.i18nHtml;
+        if (dict[key]) {
+          element.innerHTML = dict[key];
         }
       }
       // Atualizar título
@@ -90,6 +100,14 @@ const I18N = {
     // Atualizar título da página
     if (dict.site_title) {
       document.title = dict.site_title;
+    }
+
+    // Atualizar meta description dinamicamente
+    if (dict.site_description) {
+      const metaDesc = document.querySelector('meta[name="description"]');
+      if (metaDesc) {
+        metaDesc.setAttribute('content', dict.site_description);
+      }
     }
   },
 
