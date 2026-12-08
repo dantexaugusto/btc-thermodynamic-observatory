@@ -19,7 +19,7 @@ import {
   SIMULATION_BOUNDS,
   clampSimulationParams,
   computeThermodynamics,
-} from './physics.js?v=12';
+} from './physics.js?v=13';
 import {
   fetchNetworkTelemetry,
   getCustomNodeUrl,
@@ -27,8 +27,8 @@ import {
   loadCachedTelemetry,
   loadSavedSimulationParams,
   saveSimulationParams,
-} from './adapters.js?v=12';
-import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=12';
+} from './adapters.js?v=13';
+import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=13';
 import I18N, {
   loadDict,
   getCurrentLang,
@@ -37,7 +37,7 @@ import I18N, {
   setLanguageLoading,
   t,
   DEFAULT_LANG,
-} from './i18n.js?v=12';
+} from './i18n.js?v=13';
 
 // Depois de tudo carregado, inicializar i18n
 if (typeof document !== 'undefined') {
@@ -1307,25 +1307,59 @@ function initObservatory() {
     });
   }
 
-  // Silent VPS Visit Beacon (captures cached reloads & upgrades P2P tunnel loopback IPs)
+  // Resolve the /api/visit endpoint. On the Cloudflare Pages production domain
+  // the static site has no backend, so we must POST cross-origin to the staging
+  // server exposed via the Diode public gateway (NGINX already whitelists this
+  // Origin for CORS on /api/*). Everywhere else (localhost, 127.0.0.1, the
+  // Diode preview URL itself, or any same-origin deployment of server.mjs) we
+  // keep the relative path so the beacon continues to work same-origin.
+  //
+  // This resolution is browser-only and MUST stay inside initObservatory() so
+  // `window` is never touched at module load time — the AGENTS.md §5 audit
+  // imports js/main.js in Node to call formatMetricsViewModel().
+  const PRODUCTION_HOSTS = new Set([
+    'bitcoin.thermometron.site',
+    'www.bitcoin.thermometron.site',
+  ]);
+  const STAGING_API_BASE =
+    'https://0x8458c4d9d3b3c514f02b72bc294d6f7d7d73ede3.diode.link';
+  const VISIT_ENDPOINT = PRODUCTION_HOSTS.has(window.location.hostname)
+    ? `${STAGING_API_BASE}/api/visit`
+    : './api/visit';
+
+  // Silent VPS Visit Beacon (captures cached reloads & upgrades P2P tunnel loopback IPs).
+  // In production the TCP source IP observed by server.mjs is the Cloudflare /
+  // Diode edge, which looks loopback/private to the server, so the server will
+  // respond `needsClientIp: true` and we upgrade using cloudflare.com's public
+  // /cdn-cgi/trace (which sets Access-Control-Allow-Origin: *).
   async function recordSiteVisit() {
     try {
-      const res = await fetch('./api/visit', {
+      const res = await fetch(VISIT_ENDPOINT, {
         method: 'POST',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ path: window.location.pathname || '/' }),
       });
       if (!res.ok) return;
       const info = await res.json();
       if (info?.needsClientIp && info?.visitId) {
-        const traceRes = await fetch('https://cloudflare.com/cdn-cgi/trace');
+        const traceRes = await fetch('https://cloudflare.com/cdn-cgi/trace', {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-store',
+        });
         if (!traceRes.ok) return;
         const traceText = await traceRes.text();
         const ipMatch = traceText.match(/^ip=(.+)$/m);
         const clientIp = ipMatch ? ipMatch[1].trim() : '';
         if (clientIp) {
-          await fetch('./api/visit', {
+          await fetch(VISIT_ENDPOINT, {
             method: 'POST',
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               visitId: info.visitId,
@@ -1336,7 +1370,8 @@ function initObservatory() {
         }
       }
     } catch (_) {
-      // Silently ignore on pure static hosts without /api/visit
+      // Silently ignore on pure static hosts without /api/visit, on offline
+      // tunnels, or when ad-blockers/privacy extensions block the beacon.
     }
   }
 
