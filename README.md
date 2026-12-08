@@ -1,5 +1,7 @@
 # Observatório Termodinâmico e Painel de Telemetria do Bitcoin
 
+**🌐 Produção Oficial:** https://bitcoin.thermometron.site/
+
 Aplicação web estática de instrumentação científica que correlaciona em tempo real a **física da energia, potência elétrica, exportação de entropia e o Limite de Landauer** da mineração *Proof-of-Work* (PoW) com o valor intrínseco e a defesa cibernética da rede Bitcoin.
 
 Construída sob arquitetura **Vanilla Stack Modular** (HTML5 semântico, CSS3 moderno e ES Modules nativos), **zero etapa de build** e **zero dependências externas**.
@@ -257,3 +259,15 @@ curl -s -X POST -H 'Content-Type: application/json' -d '{
   "metadata":{"source":"etl-pipeline"}
 }' http://127.0.0.1:8080/api/visit | jq
 ```
+
+---
+
+## Live Production
+
+**Official Website:** https://bitcoin.thermometron.site/
+
+| Environment | URL | Status | Purpose |
+|-------------|-----|--------|---------|
+| Production | https://bitcoin.thermometron.site/ | Live | Official public site |
+| Local Server | http://127.0.0.1:8080/ | Active | Node.js HTTP + SQLite analytics API |
+| Health Check | http://127.0.0.1:8080/api/health | Active | Backend health endpoint |
