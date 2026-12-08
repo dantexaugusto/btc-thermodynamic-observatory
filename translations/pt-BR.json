@@ -206,6 +206,8 @@
   "lightning_addr_label": "ENDEREÇO LIGHTNING (LUD-16)",
   "btn_copy_lightning": "COPIAR ENDEREÇO",
   "btn_open_lightning": "⚡ ABRIR NA CARTEIRA",
+  "source_code_label": "CÓDIGO-FONTE // AUDITORIA PÚBLICA",
+  "btn_source_code": "VER NO GITHUB",
   "qr_caption": "ESCANEIE COM SUA CARTEIRA LIGHTNING",
   "qr_mode_aria": "Formato do QR Code Lightning",
   "qr_mode_lud16": "Endereço Direto",

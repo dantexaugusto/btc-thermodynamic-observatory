@@ -206,6 +206,8 @@
   "lightning_addr_label": "LIGHTNING ADDRESS (LUD-16)",
   "btn_copy_lightning": "COPY ADDRESS",
   "btn_open_lightning": "⚡ OPEN IN WALLET",
+  "source_code_label": "SOURCE CODE // PUBLIC AUDIT",
+  "btn_source_code": "VIEW ON GITHUB",
   "qr_caption": "SCAN WITH YOUR LIGHTNING WALLET",
   "qr_mode_aria": "Lightning QR Code format",
   "qr_mode_lud16": "Direct Address",
