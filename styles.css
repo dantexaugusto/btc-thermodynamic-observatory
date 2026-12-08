@@ -1279,6 +1279,44 @@ body[data-dragging="cost"] [data-coupled="both"] {
   color: var(--signal-live);
 }
 
+.source-code-box {
+  margin-top: 0.85rem;
+}
+
+.source-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.source-code-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.icon-github {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: currentColor;
+  display: block;
+  flex-shrink: 0;
+}
+
+.source-code-repo {
+  padding: 0.52rem 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
+  color: var(--ink-secondary);
+  user-select: all;
+  word-break: break-all;
+}
+
 .lightning-qr-panel {
   display: flex;
   flex-direction: column;
