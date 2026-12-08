@@ -19,7 +19,7 @@ import {
   SIMULATION_BOUNDS,
   clampSimulationParams,
   computeThermodynamics,
-} from './physics.js?v=13';
+} from './physics.js?v=14';
 import {
   fetchNetworkTelemetry,
   getCustomNodeUrl,
@@ -27,8 +27,8 @@ import {
   loadCachedTelemetry,
   loadSavedSimulationParams,
   saveSimulationParams,
-} from './adapters.js?v=13';
-import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=13';
+} from './adapters.js?v=14';
+import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=14';
 import I18N, {
   loadDict,
   getCurrentLang,
@@ -37,7 +37,7 @@ import I18N, {
   setLanguageLoading,
   t,
   DEFAULT_LANG,
-} from './i18n.js?v=13';
+} from './i18n.js?v=14';
 
 // Depois de tudo carregado, inicializar i18n
 if (typeof document !== 'undefined') {
