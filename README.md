@@ -1,5 +1,7 @@
 # Observatório Termodinâmico e Painel de Telemetria do Bitcoin
 
+**🌐 Produção Oficial:** https://bitcoin.thermometron.site/
+
 Aplicação web estática de instrumentação científica que correlaciona em tempo real a **física da energia, potência elétrica, exportação de entropia e o Limite de Landauer** da mineração *Proof-of-Work* (PoW) com o valor intrínseco e a defesa cibernética da rede Bitcoin.
 
 Construída sob arquitetura **Vanilla Stack Modular** (HTML5 semântico, CSS3 moderno e ES Modules nativos), **zero etapa de build** e **zero dependências externas**.
@@ -12,7 +14,12 @@ Construída sob arquitetura **Vanilla Stack Modular** (HTML5 semântico, CSS3 mo
 /
 ├── index.html          # Marcação semântica, equações SI explícitas e atributos [data-metric]
 ├── styles.css          # Estética de metrologia científica, CSS Grid e tipografia tabular-nums
+├── server.mjs          # Servidor HTTP + REST API de telemetria de visitantes (zero-deps)
+├── db.mjs              # Camada SQLite (via node:sqlite nativo) + migração visits.json
 ├── README.md           # Documentação física, endpoints e guia de node próprio
+├── visits.json         # Log atômico legado de visitantes (chmod 0600, 403 externo)
+├── visits.db           # Banco SQLite de visitantes (chmod 0600, 403 externo)
+├── .visit_salt         # HMAC salt para ip_hash GDPR-safe (chmod 0600, 403 externo)
 └── js/
     ├── physics.js      # Motor físico puro e determinístico (unidades SI, zero acesso ao DOM)
     ├── adapters.js     # Telemetria resiliente (mempool.space + BRL, cache localStorage e node local)
@@ -90,6 +97,17 @@ python3 -m http.server 8080
 
 Acesse `http://localhost:8080` no navegador. Para deploy em produção, basta publicar a raiz do diretório diretamente no **Nginx**, **Cloudflare Pages** ou **GitHub Pages**.
 
+### 4.1. Deploy no Cloudflare Pages
+
+Como se trata de um site 100% estático, a configuração correta na dashboard do Cloudflare Pages (**Settings → Build & Deploy**) é:
+
+- **Framework preset:** `None`
+- **Build command:** `npm run build` (ou vazio)
+- **Build output directory:** `/` (raiz)
+- **Node version:** `18+`
+
+O `package.json` existe apenas para compatibilidade com o runner do Cloudflare Pages: o script `build` imprime uma mensagem e sai com código `0`. Existe também um alias `buid` apontando para `build` como *safety net* contra o typo comum `npm run buid` no campo "Build command" — use `build` como forma canônica.
+
 ---
 
 ## 5. Conectando a um Node Próprio (Mempool / Esplora / Electrs)
@@ -100,3 +118,167 @@ Acesse `http://localhost:8080` no navegador. Para deploy em produção, basta pu
    - Servidor Electrs / Esplora local: `http://10.8.0.2:3006` (ou `/api`)
 3. **Detecção automática**: se o seu servidor for um **Electrs/Esplora puro** (sem as rotas estendidas `/v1/mining/*` do Mempool), o adaptador consultará diretamente `/blocks/tip/height`, `/blocks/tip/hash` e `/block/:hash`, extraindo os `bits` e a dificuldade real validada pelo cabeçalho do seu próprio node Bitcoin.
 4. Certifique-se de que o proxy reverso (Nginx/Caddy) do seu node inclua o cabeçalho `Access-Control-Allow-Origin: *` (ou a origem onde o painel está hospedado).
+
+---
+
+## 6. REST API de Telemetria de Visitantes (SQLite)
+
+O `server.mjs` expõe uma pequena API REST sobre o banco `visits.db` (SQLite nativo via `node:sqlite`). O armazenamento legado `visits.json` é preservado como *backup atômico* — todas as novas visitas são gravadas em ambos (dual-write). O arquivo `visits.db` continua retornando `HTTP 403` externamente.
+
+### Segurança e privacidade
+
+- **GDPR**: respostas públicas da API retornam o campo `ip_address` **mascarado** (IPv4 `/24`, IPv6 `/48`) e um `ip_hash` determinístico (HMAC-SHA256 truncado a 64 bits) gerado com o salt persistente em `.visit_salt` (chmod 0600, nunca versionado).
+- **Rate limiting**: janela deslizante de 60 s por IP, com os limites: `/api/visit` 30, `/api/visits` 60, `/api/stats` 60, `/api/health` 120.
+- **CORS**: por padrão permite apenas `http://127.0.0.1:8080`, `http://localhost:8080` e subdomínios `*.diode.link`. Edite `CORS_ALLOWLIST` em `server.mjs` para expor publicamente.
+- **Anti-spoof**: no `POST /api/visit` com *schema* novo, o IP observado do socket vai para `metadata.observed_ip`; o valor enviado no corpo é armazenado como `metadata.reported_ip` sem substituir o observado.
+
+### Endpoints
+
+#### `POST /api/visit`
+Aceita **duas formas** no mesmo endpoint — a forma é detectada pela presença de marcadores do novo *schema* (`ip_address`, `user_agent`, `referrer`, `country`, `city` ou `metadata`):
+
+1. **Beacon do frontend (legado)** — payload mínimo `{"path":"/..."}` (opcionalmente `{"visitId":"...","clientIp":"..."}` para upgrade de IP loopback → público). Resposta `200`:
+   ```json
+   { "ok": true, "success": true, "needsClientIp": false, "visitId": "uuid-..." }
+   ```
+2. **Inserção direta (novo *schema*)** — payload JSON completo; resposta `201`:
+   ```json
+   { "success": true, "visit_id": 68, "uuid": "c8e0...", "message": "Visit recorded" }
+   ```
+   Corpo aceito:
+   ```json
+   {
+     "ip_address": "192.168.1.1",
+     "user_agent": "Mozilla/5.0 ...",
+     "referrer": "https://google.com",
+     "country": "Brazil",
+     "country_code": "BR",
+     "region": "RN",
+     "city": "Natal",
+     "latitude": -5.795,
+     "longitude": -35.209,
+     "page_views": 1,
+     "visit_duration": 42,
+     "metadata": { "browser": "Chrome", "os": "Windows 10", "device": "desktop" }
+   }
+   ```
+
+#### `GET /api/visits`
+Listagem paginada em ordem decrescente de `created_at`. *Query params*:
+
+| Param        | Default | Max | Descrição                                   |
+|--------------|---------|-----|---------------------------------------------|
+| `page`       | `1`     | —   | Página 1-indexada                           |
+| `limit`      | `50`    | 500 | Linhas por página                           |
+| `country`    | —       | —   | Casa com `country` **ou** `country_code`    |
+| `country_code` | —     | —   | Filtro por ISO-3166-1 alfa-2                |
+| `date_from`  | —       | —   | ISO-8601 (`created_at >= date_from`)        |
+| `date_to`    | —       | —   | ISO-8601 (`created_at <= date_to`)          |
+
+Resposta:
+```json
+{
+  "success": true, "page": 1, "limit": 50, "total": 150,
+  "visits": [ { "id": 67, "uuid": "...", "ip_address": "203.0.113.x",
+                "ip_hash": "d9a5455f1627cf89", "country_code": "BR", "city": "Natal",
+                "metadata": { "source": "visits.json" },
+                "created_at": "2026-12-08T11:31:46.738Z" } ]
+}
+```
+
+#### `GET /api/stats`
+Métricas agregadas para dashboards:
+```json
+{
+  "success": true,
+  "total_visits": 67, "unique_visitors": 17,
+  "countries":     [ { "country": "BR", "count": 57 } ],
+  "daily_visits":  [ { "date": "2026-12-08", "count": 7 } ],
+  "top_referrers": [ { "referrer": "(direct)", "count": 67 } ],
+  "top_cities":    [ { "city": "Natal", "region": "Rio Grande do Norte", "country_code": "BR", "count": 29 } ]
+}
+```
+
+#### `GET /api/health`
+Sondagem de prontidão. `200` quando o SQLite responde, `503` em degradação:
+```json
+{
+  "success": true, "status": "ok", "uptime_seconds": 17,
+  "database": { "connected": true, "visit_count": 67 },
+  "json_log": { "visits": 67 },
+  "timestamp": "2026-12-08T11:58:51.581Z"
+}
+```
+
+### Esquema do banco (`visits.db`)
+
+```sql
+CREATE TABLE visits (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid            TEXT    UNIQUE,                 -- mesmo UUID do visits.json (dual-write)
+  ip_address      TEXT    NOT NULL,               -- somente interno; mascarado na API pública
+  ip_hash         TEXT,                           -- HMAC-SHA256 truncado (GDPR)
+  user_agent      TEXT,
+  referrer        TEXT,
+  country         TEXT,
+  country_code    TEXT,
+  region          TEXT,
+  region_code     TEXT,
+  city            TEXT,
+  latitude        REAL,
+  longitude       REAL,
+  isp             TEXT,
+  asn             INTEGER,
+  page_views      INTEGER NOT NULL DEFAULT 1,
+  visit_duration  INTEGER,                        -- segundos
+  path            TEXT,
+  created_at      TEXT    NOT NULL,               -- ISO-8601 UTC
+  last_seen       TEXT    NOT NULL,
+  metadata        TEXT                            -- JSON (livre)
+);
+CREATE INDEX idx_visits_created_at   ON visits(created_at);
+CREATE INDEX idx_visits_country_code ON visits(country_code);
+CREATE INDEX idx_visits_ip_hash      ON visits(ip_hash);
+CREATE INDEX idx_visits_uuid         ON visits(uuid);
+```
+
+### Migração do `visits.json` existente
+
+Idempotente e automática: executada a cada *start* de `server.mjs`. Cada entrada do JSON é inserida em `visits.db` usando o `id` UUID como chave única. Reinicializações não geram duplicatas.
+
+```bash
+systemctl --user restart btc-thermo-http.service
+# [visits-db] Migração visits.json → visits.db: inseridas=67 ignoradas=0
+```
+
+### Exemplos rápidos (`curl`)
+
+```bash
+# Saúde
+curl -s http://127.0.0.1:8080/api/health | jq
+
+# Estatísticas
+curl -s http://127.0.0.1:8080/api/stats | jq
+
+# Últimas 10 visitas do Brasil
+curl -s "http://127.0.0.1:8080/api/visits?country=BR&limit=10" | jq
+
+# Inserção direta (novo schema)
+curl -s -X POST -H 'Content-Type: application/json' -d '{
+  "ip_address":"203.0.113.7", "user_agent":"custom-agent/1.0",
+  "country_code":"US", "city":"New York",
+  "metadata":{"source":"etl-pipeline"}
+}' http://127.0.0.1:8080/api/visit | jq
+```
+
+---
+
+## Live Production
+
+**Official Website:** https://bitcoin.thermometron.site/
+
+| Environment | URL | Status | Purpose |
+|-------------|-----|--------|---------|
+| Production | https://bitcoin.thermometron.site/ | Live | Official public site |
+| Local Server | http://127.0.0.1:8080/ | Active | Node.js HTTP + SQLite analytics API |
+| Health Check | http://127.0.0.1:8080/api/health | Active | Backend health endpoint |

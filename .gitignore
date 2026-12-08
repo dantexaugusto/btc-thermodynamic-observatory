@@ -1,6 +1,11 @@
 # Logs privados de visitantes (PII / IPs / GeoIP) — NUNCA versionar!
 visits.json
 visits.json.tmp
+visits.db
+visits.db-journal
+visits.db-wal
+visits.db-shm
+.visit_salt
 
 # Arquivos de ambiente, chaves e sistema operacional
 .env

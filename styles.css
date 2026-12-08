@@ -111,6 +111,7 @@ input[type="range"] {
 }
 
 .instrument-id {
+  flex: 1 1 340px;
   max-width: 720px;
 }
 
@@ -1498,6 +1499,10 @@ body[data-dragging="cost"] [data-coupled="both"] {
   .telemetry-controls {
     align-items: flex-start;
   }
+
+  .language-selector {
+    margin-left: 0;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1521,5 +1526,85 @@ body[data-dragging="cost"] [data-coupled="both"] {
   .scale-ticks {
     flex-direction: column;
     gap: 0.15rem;
+  }
+}
+
+/* Language Selector */
+.language-selector {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+  margin-left: auto;
+  transition: opacity 0.2s ease;
+}
+
+.language-selector.is-loading {
+  opacity: 0.7;
+  pointer-events: none;
+  cursor: wait;
+}
+
+.language-selector.is-loading::before {
+  content: '';
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1.5px solid var(--border-strong, #888a90);
+  border-top-color: var(--ink-primary, #121316);
+  border-radius: 50%;
+  animation: lang-spin 0.6s linear infinite;
+}
+
+@keyframes lang-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.lang-btn {
+  background: var(--bg-panel, #fcfbf7);
+  border: 1px solid var(--border-subtle, var(--border-hairline, #d4d1c7));
+  color: var(--text-primary, var(--ink-primary, #121316));
+  padding: 0.4rem 0.8rem;
+  border-radius: 2px;
+  cursor: pointer;
+  font-family: var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-btn:hover:not(:disabled) {
+  background: var(--bg-highlight, var(--bg-subtle, #ebe8de));
+  border-color: var(--accent-secondary, var(--border-strong, #121316));
+}
+
+.lang-btn:focus-visible {
+  outline: 2px solid var(--ink-primary, #121316);
+  outline-offset: 2px;
+}
+
+.lang-btn.active,
+.lang-btn.is-active {
+  background: var(--accent-primary, var(--ink-primary, #121316));
+  color: var(--text-inverse, var(--bg-surface, #ffffff));
+  border-color: var(--accent-primary, var(--ink-primary, #121316));
+}
+
+.lang-btn:disabled {
+  cursor: wait;
+}
+
+@media (max-width: 768px) {
+  .language-selector {
+    gap: 0.3rem;
+  }
+
+  .lang-btn {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.75rem;
   }
 }

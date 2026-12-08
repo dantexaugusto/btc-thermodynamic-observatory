@@ -2,9 +2,16 @@
  * @fileoverview Reactive State Controller, Centralized Declarative Renderer,
  * and Native HiDPI Oscilloscope Chart for the Bitcoin Thermodynamic Observatory.
  *
- * Architectural Rule:
- *   All dynamic DOM text updates flow exclusively through a single `render(metrics)`
- *   pass iterating over `[data-metric]` attributes.
+ * Architectural Rules:
+ *   1. All dynamic DOM text updates for telemetry metrics flow exclusively
+ *      through a single `render(metrics)` pass iterating over `[data-metric]`
+ *      attributes.
+ *   2. All textual formatting of those metrics happens inside
+ *      `formatMetricsViewModel(calc, status, dict)` using locale-aware number
+ *      formatters and template strings looked up on the active translation
+ *      dictionary (see `js/i18n.js`).
+ *   3. Static UI text (titles, labels, captions) is i18n-translated outside
+ *      the metric render loop by `applyStaticTranslations()`.
  */
 
 import {
@@ -12,7 +19,7 @@ import {
   SIMULATION_BOUNDS,
   clampSimulationParams,
   computeThermodynamics,
-} from './physics.js?v=5';
+} from './physics.js?v=11';
 import {
   fetchNetworkTelemetry,
   getCustomNodeUrl,
@@ -20,25 +27,151 @@ import {
   loadCachedTelemetry,
   loadSavedSimulationParams,
   saveSimulationParams,
-} from './adapters.js?v=5';
-import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=5';
+} from './adapters.js?v=11';
+import { renderQrSvg, lightningAddressToLnurl } from './qrcode.js?v=11';
+import I18N, {
+  loadDict,
+  getCurrentLang,
+  setCurrentLang,
+  applyStaticTranslations,
+  setLanguageLoading,
+  t,
+  DEFAULT_LANG,
+} from './i18n.js?v=11';
+
+// Depois de tudo carregado, inicializar i18n
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => {
+    I18N.init().catch(console.error);
+  });
+}
 
 const LIGHTNING_DONATION_ADDRESS = 'sensualchime47@walletofsatoshi.com';
 const POLL_INTERVAL_MS = 60_000;
 
-// Deterministic pt-BR / scientific formatters
-const fmtInt = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
-const fmtDec1 = new Intl.NumberFormat('pt-BR', {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-});
-const fmtDec2 = new Intl.NumberFormat('pt-BR', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const fmtDec3 = new Intl.NumberFormat('pt-BR', {
-  minimumFractionDigits: 3,
-  maximumFractionDigits: 3,
+/**
+ * Minimal Portuguese fallback dictionary. Only the `fmt.*` subset is needed
+ * here — this ensures `formatMetricsViewModel(calc, status)` (called without
+ * a dict in Node by the AGENTS.md audit test) still produces valid strings
+ * without ever hitting `fetch` or a browser-only API.
+ *
+ * In the browser, this fallback is still used only for the first render pass
+ * (before the real JSON dict has loaded) and then superseded.
+ */
+const DEFAULT_PT_FMT = Object.freeze({
+  _locale: 'pt-BR',
+  'fmt.utc_placeholder': '--:--:-- UTC',
+  'fmt.badge_live': 'TELEMETRY: LIVE',
+  'fmt.badge_syncing': 'TELEMETRY: SYNCING...',
+  'fmt.badge_initializing': 'TELEMETRY: INITIALIZING',
+  'fmt.source_public': 'mempool.space (Public API)',
+  'fmt.cache_prefix': 'CACHE ',
+  'fmt.error_live_detail':
+    'Falha na conexão ao vivo ({error}). Exibindo último estado válido salvo em localStorage.',
+  'fmt.error_cached_fallback':
+    'Operando sobre último estado válido salvo em localStorage.',
+  'fmt.invalid_url': 'URL inválida.',
+  'fmt.err_invalid_protocol': 'O endpoint deve utilizar protocolo http:// ou https://',
+  'fmt.block_height': '#{height}',
+  'fmt.halving_countdown': 'Época #{epoch} • {blocks} blocos p/ halving',
+  'fmt.block_subsidy': '{subsidy} BTC / bloco',
+  'fmt.daily_issuance': '{btc} BTC/dia (144 blocos)',
+  'fmt.difficulty_t': '{value} T',
+  'fmt.hashes_block': '{hashes} hashes/bloco',
+  'fmt.epoch_progress_pct': '{pct}%',
+  'fmt.epoch_retarget':
+    'Est. ajuste: {sign}{pct}% ({remaining} blocos rest.)',
+  'fmt.spot_usd': 'US$ {value}',
+  'fmt.spot_brl': 'R$ {value}',
+  'fmt.usdbrl_rate': 'US$ 1 = R$ {rate}',
+  'fmt.sim_eff': '{eff} J/TH',
+  'fmt.sim_cost_kwh': 'US$ {cost} / kWh',
+  'fmt.sim_cost_mwh': 'US$ {cost} / MWh',
+  'fmt.sim_impact_power': '{gw} GW ({itaipu}× Itaipu)',
+  'fmt.sim_impact_block_gj': '{gj} GJ ({mwh} MWh)',
+  'fmt.sim_impact_sat_j': '{joules} J / sat',
+  'fmt.sim_impact_ratchet': '{mult}× vs. CPU/GPU',
+  'fmt.sim_impact_cost_vs_spot': 'Custo US$ {cost} vs. Spot US$ {spot}',
+  'fmt.sim_impact_margin': '{sign}{pct}% ({ratio}× piso)',
+  'fmt.sim_impact_cost_usd': 'US$ {value} / BTC',
+  'fmt.sim_impact_cost_brl': 'R$ {value} / BTC',
+  'fmt.sim_impact_block_usd': 'US$ {value}',
+  'fmt.sim_impact_attack_usd': 'US$ {value} / h',
+  'fmt.chart_avg_hashrate': '{value} EH/s',
+  'fmt.chart_peak_hashrate': '{value} EH/s',
+  'fmt.chart_avg_power': '{value} GW',
+  'fmt.chart_peak_power': '{value} GW',
+  'fmt.net_hashrate_ehs': '{value} EH/s',
+  'fmt.net_hashrate_sub': '{zh} ZH/s • Implicado por D: {ehs} EH/s',
+  'fmt.net_power_gw': '{value} GW',
+  'fmt.net_power_annual': '{twh} TWh/ano • {mw} MW contínuos',
+  'fmt.thermal_gjs': '{value} GJ/s',
+  'fmt.entropy_export': 'Ṡ = {mwk} MW/K (a 300 K) • {tjh} TJ/h',
+  'fmt.itaipu_mult': '{value}× Itaipu',
+  'fmt.itaipu_pct': '{value}% da potência nominal de 14,0 GW',
+  'fmt.solar_cont': '{value} km²',
+  'fmt.solar_peak': '{value} km² em pico solar STC (210 MWp/km² • CF 22%)',
+  'fmt.block_energy_gj': '{value} GJ',
+  'fmt.block_energy_mwh': '{value} MWh',
+  'fmt.block_electric_usd': 'US$ {value} / bloco',
+  'fmt.daily_energy_mwh': '{value} MWh/dia',
+  'fmt.energy_per_btc_mwh': '{value} MWh / BTC',
+  'fmt.energy_per_btc_gj': '{gj} GJ / BTC • {kwh} kWh / BTC',
+  'fmt.energy_per_sat_j': '{value} J / sat',
+  'fmt.energy_per_sat_equiv': '{kj} kJ ({wh} Wh) • ergue 1 t a {m} m',
+  'fmt.marginal_cost_usd': 'US$ {value} / BTC',
+  'fmt.marginal_cost_brl': 'R$ {value} / BTC',
+  'fmt.price_to_floor': 'Spot = {value}× o piso elétrico',
+  'fmt.price_floor_spread': '{sign}{pct}% frente ao custo marginal puro',
+  'fmt.attack_power_gw': '{value} GW',
+  'fmt.attack_energy_gwh': '{value} GWh',
+  'fmt.attack_energy_sub': '{gj} GJ • US$ {usd} em eletricidade/h',
+  'fmt.attack_asics': '{value} ASICs',
+  'fmt.attack_asic_sub':
+    '{mi} mi chassis de 3,5 kW (~{th} TH/s) • CAPEX ~US$ {capex} bi',
+  'fmt.silicon_mult': '{value}×',
+  'fmt.cloud_attack_gw': '{value} GW',
+  'fmt.cloud_attack_sub':
+    '{tw} TW — {mult}× toda a carga elétrica média da Terra ({earth} GW)',
+  'fmt.energy_hash_pj': '{value} pJ',
+  'fmt.landauer_ratio': '{value} × E_L',
+  'fmt.landauer_orders':
+    '{value} ordens acima de E_L = 2,87 × 10⁻²¹ J/bit (T = 300 K)',
+  'fmt.joules_per_sat': '{value} J / sat',
+  'fmt.joules_per_sat_sub': '{kj} kJ ({wh} Wh) • Custo físico por 10⁻⁸ BTC',
+  'fmt.ai_tokens_per_sat': '~{value} tokens / sat',
+  'fmt.ai_tokens_per_sat_sub':
+    '~{pages} págs. de código/texto (faixa {min}–{max})',
+  'fmt.ai_cost_ratio': '{value} ordens / sat',
+  'fmt.ai_cost_ratio_sub':
+    '{value} ordens / BTC ({tokens} tokens) • 1M tokens ≈ US$ {usd}',
+  'fmt.fiat_hurdle_10y': '−{pct}% em {years} anos',
+  'fmt.btc_vs_fiat_inflation':
+    'Expansão Fiat 7,00% a.a. vs. Emissão BTC {pct}% a.a.',
+  'fmt.pow_next_halving_floor':
+    'Próx. Halving (2×): {mwh} MWh • US$ {usd} / BTC',
+  'fmt.matrix_btc_j_sat': '{sats} J/sat ({mwh} MWh/BTC)',
+  'fmt.matrix_btc_inflation':
+    'emissão atual de {pct}% a.a. ({supply} BTC emitidos)',
+  'fmt.donation_thermo_note':
+    'Lastro atual: 1 sat = {joules} Joules • 1.000 sats ≈ {mj} MJ ({kwh} kWh) de prova física de trabalho.',
+  'fmt.regime_surplus': 'SUPERÁVIT TERMODINÂMICO',
+  'fmt.regime_equilibrium': 'FRONTEIRA DE EQUILÍBRIO',
+  'fmt.regime_capitulation': 'ZONA DE CAPITULAÇÃO',
+  'fmt.regime_unknown': 'AGUARDANDO COTAÇÃO',
+  'fmt.btn_syncing': 'SINCRONIZANDO...',
+  'fmt.chart_axis_eh': 'EH/s',
+  'fmt.chart_axis_power': 'POTÊNCIA',
+  'fmt.chart_itaipu_ref': 'REFERÊNCIA ITAIPU (14,0 GW)',
+  'fmt.tooltip_date': 'DATA:',
+  'fmt.tooltip_hashrate': 'HASHRATE:',
+  'fmt.tooltip_power': 'POTÊNCIA ATIVA:',
+  'fmt.tooltip_power_full': '{gw} GW ({gjs} GJ/s)',
+  'fmt.date_locale': 'pt-BR',
+  'fmt.qr_aria': 'QR Code Lightning ({mode}) para {address}',
+  'header.btn_refresh': 'ATUALIZAR LEITURA',
+  'donation.btn_copy': 'COPIAR ENDEREÇO',
+  'donation.btn_copied': 'ENDEREÇO COPIADO ✓',
 });
 
 const SUPERSCRIPTS = {
@@ -56,12 +189,44 @@ const SUPERSCRIPTS = {
 };
 
 /**
- * Formats a positive number in scientific notation `a,bc × 10ⁿ`.
+ * Locale-aware number formatter factory. Returns the four `Intl.NumberFormat`
+ * instances used by the rest of the module. English locale swaps the decimal
+ * separator (`.`) and grouping separator (`,`) for consistent typography.
+ *
+ * @param {string} locale
+ */
+function getFormatters(locale) {
+  return {
+    locale,
+    int: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }),
+    dec1: new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }),
+    dec2: new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }),
+    dec3: new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 3,
+      maximumFractionDigits: 3,
+    }),
+    dec4: new Intl.NumberFormat(locale, {
+      minimumFractionDigits: 4,
+      maximumFractionDigits: 4,
+    }),
+  };
+}
+
+/**
+ * Formats a positive number in scientific notation `a.bc × 10ⁿ` using the
+ * supplied locale's decimal separator.
  * @param {number} value
  * @param {number} [decimals=2]
+ * @param {string} [locale='pt-BR']
  * @returns {string}
  */
-export function formatScientific(value, decimals = 2) {
+export function formatScientific(value, decimals = 2, locale = 'pt-BR') {
   if (!Number.isFinite(value) || value === 0) return '0';
   const exp = Math.floor(Math.log10(Math.abs(value)));
   const mantissa = value / Math.pow(10, exp);
@@ -69,15 +234,15 @@ export function formatScientific(value, decimals = 2) {
     .split('')
     .map((ch) => SUPERSCRIPTS[ch] || ch)
     .join('');
-  const formattedMantissa = mantissa.toLocaleString('pt-BR', {
+  const formattedMantissa = mantissa.toLocaleString(locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
   return `${formattedMantissa} × 10${expStr}`;
 }
 
-function formatUtcTimestamp(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return '--:--:-- UTC';
+function formatUtcTimestamp(ms, placeholder) {
+  if (!Number.isFinite(ms) || ms <= 0) return placeholder;
   const d = new Date(ms);
   const hh = String(d.getUTCHours()).padStart(2, '0');
   const mm = String(d.getUTCMinutes()).padStart(2, '0');
@@ -91,228 +256,341 @@ function formatUtcTimestamp(ms) {
  * Maps raw physical calculation output + adapter status into a flat dictionary
  * matching every `[data-metric]` key declared in `index.html`.
  *
+ * Accepts an optional `dict` argument carrying both the translation strings
+ * (template keys prefixed with `fmt.*`) and the target `_locale` used to build
+ * `Intl.NumberFormat` instances. When omitted (e.g., the Node-based audit test
+ * invoked with 2 args), falls back to the embedded `DEFAULT_PT_FMT`.
+ *
  * @param {ReturnType<typeof computeThermodynamics>} calc
- * @param {object} status
+ * @param {object} [status]
+ * @param {Record<string,string>} [dict]
  * @returns {Record<string, string>}
  */
-export function formatMetricsViewModel(calc, status = {}) {
+export function formatMetricsViewModel(calc, status = {}, dict = DEFAULT_PT_FMT) {
   const { params, consensus, panel1, panel2, panel3, panel4, series } = calc;
+  const locale = (dict && dict._locale) || 'pt-BR';
+  const F = getFormatters(locale);
 
   const diffSign = consensus.difficultyChangePct >= 0 ? '+' : '';
   const spreadSign = panel2.priceFloorSpreadPct >= 0 ? '+' : '';
 
-  const regimeLabels = {
-    SURPLUS: 'SUPERÁVIT TERMODINÂMICO',
-    EQUILIBRIUM: 'FRONTEIRA DE EQUILÍBRIO',
-    CAPITULATION: 'ZONA DE CAPITULAÇÃO',
-    UNKNOWN: 'AGUARDANDO COTAÇÃO',
-  };
+  const regimeKey = {
+    SURPLUS: 'fmt.regime_surplus',
+    EQUILIBRIUM: 'fmt.regime_equilibrium',
+    CAPITULATION: 'fmt.regime_capitulation',
+    UNKNOWN: 'fmt.regime_unknown',
+  }[panel2.minerRegime] || 'fmt.regime_unknown';
+  const regimeLabel = t(dict, regimeKey);
 
-  const subsidyFormatted = consensus.blockSubsidyBTC.toLocaleString('pt-BR', {
+  const utcPlaceholder = t(dict, 'fmt.utc_placeholder');
+  const subsidyFormatted = consensus.blockSubsidyBTC.toLocaleString(locale, {
     minimumFractionDigits: 3,
     maximumFractionDigits: 4,
   });
 
   return {
-    // Header & Consensus Strip
-    telemetry_badge: status.badgeText || 'TELEMETRY: LIVE',
-    telemetry_source: status.endpointLabel || 'mempool.space (Public API)',
+    // Header & Consensus Strip ------------------------------------------------
+    telemetry_badge: status.badgeText || t(dict, 'fmt.badge_live'),
+    telemetry_source: status.endpointLabel || t(dict, 'fmt.source_public'),
     telemetry_updated_at:
       status.mode === 'CACHED'
-        ? `CACHE ${formatUtcTimestamp(status.timestamp)}`
-        : formatUtcTimestamp(status.timestamp),
+        ? `${t(dict, 'fmt.cache_prefix')}${formatUtcTimestamp(status.timestamp, utcPlaceholder)}`
+        : formatUtcTimestamp(status.timestamp, utcPlaceholder),
     telemetry_error_detail: status.error
-      ? `Falha na conexão ao vivo (${status.error}). Exibindo último estado válido salvo em localStorage.`
-      : 'Operando sobre último estado válido salvo em localStorage.',
+      ? t(dict, 'fmt.error_live_detail', {
+          error: status.errorI18nKey
+            ? t(dict, status.errorI18nKey)
+            : status.error,
+        })
+      : t(dict, 'fmt.error_cached_fallback'),
 
-    block_height: `#${fmtInt.format(consensus.blockHeight)}`,
-    halving_countdown: `Época #${consensus.halvingEpoch + 1} • ${fmtInt.format(
-      consensus.blocksUntilHalving
-    )} blocos p/ halving`,
-    block_subsidy_btc: `${subsidyFormatted} BTC / bloco`,
-    daily_issuance_btc: `${fmtDec2.format(consensus.dailyIssuanceBTC)} BTC/dia (144 blocos)`,
-    difficulty_trillions: `${fmtDec2.format(consensus.difficultyTrillions)} T`,
-    expected_hashes_block: `${formatScientific(consensus.expectedHashesPerBlock, 2)} hashes/bloco`,
-    epoch_progress_pct: `${fmtDec1.format(consensus.difficultyProgressPct)}%`,
-    epoch_retarget_est: `Est. ajuste: ${diffSign}${fmtDec2.format(
-      consensus.difficultyChangePct
-    )}% (${fmtInt.format(consensus.remainingBlocks)} blocos rest.)`,
-    spot_price_usd: `US$ ${fmtInt.format(panel2.spotPriceUSD)}`,
-    spot_price_brl: `R$ ${fmtInt.format(panel2.spotPriceBRL)}`,
-    usd_brl_rate: `US$ 1 = R$ ${fmtDec2.format(panel2.usdBrlRate)}`,
+    block_height: t(dict, 'fmt.block_height', {
+      height: F.int.format(consensus.blockHeight),
+    }),
+    halving_countdown: t(dict, 'fmt.halving_countdown', {
+      epoch: consensus.halvingEpoch + 1,
+      blocks: F.int.format(consensus.blocksUntilHalving),
+    }),
+    block_subsidy_btc: t(dict, 'fmt.block_subsidy', { subsidy: subsidyFormatted }),
+    daily_issuance_btc: t(dict, 'fmt.daily_issuance', {
+      btc: F.dec2.format(consensus.dailyIssuanceBTC),
+    }),
+    difficulty_trillions: t(dict, 'fmt.difficulty_t', {
+      value: F.dec2.format(consensus.difficultyTrillions),
+    }),
+    expected_hashes_block: t(dict, 'fmt.hashes_block', {
+      hashes: formatScientific(consensus.expectedHashesPerBlock, 2, locale),
+    }),
+    epoch_progress_pct: t(dict, 'fmt.epoch_progress_pct', {
+      pct: F.dec1.format(consensus.difficultyProgressPct),
+    }),
+    epoch_retarget_est: t(dict, 'fmt.epoch_retarget', {
+      sign: diffSign,
+      pct: F.dec2.format(consensus.difficultyChangePct),
+      remaining: F.int.format(consensus.remainingBlocks),
+    }),
+    spot_price_usd: t(dict, 'fmt.spot_usd', {
+      value: F.int.format(panel2.spotPriceUSD),
+    }),
+    spot_price_brl: t(dict, 'fmt.spot_brl', {
+      value: F.int.format(panel2.spotPriceBRL),
+    }),
+    usd_brl_rate: t(dict, 'fmt.usdbrl_rate', {
+      rate: F.dec2.format(panel2.usdBrlRate),
+    }),
 
-    // Section A: Interactive Controls & In-Card Live Impact Visors
-    sim_efficiency_jth: `${fmtDec1.format(params.efficiencyJTH)} J/TH`,
-    sim_electricity_kwh: `US$ ${fmtDec3.format(params.electricityCostKWh)} / kWh`,
-    sim_electricity_mwh: `US$ ${fmtDec2.format(params.electricityCostKWh * 1000)} / MWh`,
+    // Section A: Interactive Controls & In-Card Live Impact Visors ------------
+    sim_efficiency_jth: t(dict, 'fmt.sim_eff', {
+      eff: F.dec1.format(params.efficiencyJTH),
+    }),
+    sim_electricity_kwh: t(dict, 'fmt.sim_cost_kwh', {
+      cost: F.dec3.format(params.electricityCostKWh),
+    }),
+    sim_electricity_mwh: t(dict, 'fmt.sim_cost_mwh', {
+      cost: F.dec2.format(params.electricityCostKWh * 1000),
+    }),
 
-    sim_impact_power: `${fmtDec2.format(panel1.networkPowerGW)} GW (${fmtDec2.format(
-      panel1.itaipuMultiple
-    )}× Itaipu)`,
-    sim_impact_block_gj: `${fmtDec1.format(panel2.blockEnergyGJ)} GJ (${fmtInt.format(
-      panel2.blockEnergyMWh
-    )} MWh)`,
-    sim_impact_sat_j: `${fmtInt.format(panel2.energyPerSatJ)} J / sat`,
-    sim_impact_ratchet: `${fmtInt.format(panel3.siliconMultiplier)}× vs. CPU/GPU`,
+    sim_impact_power: t(dict, 'fmt.sim_impact_power', {
+      gw: F.dec2.format(panel1.networkPowerGW),
+      itaipu: F.dec2.format(panel1.itaipuMultiple),
+    }),
+    sim_impact_block_gj: t(dict, 'fmt.sim_impact_block_gj', {
+      gj: F.dec1.format(panel2.blockEnergyGJ),
+      mwh: F.int.format(panel2.blockEnergyMWh),
+    }),
+    sim_impact_sat_j: t(dict, 'fmt.sim_impact_sat_j', {
+      joules: F.int.format(panel2.energyPerSatJ),
+    }),
+    sim_impact_ratchet: t(dict, 'fmt.sim_impact_ratchet', {
+      mult: F.int.format(panel3.siliconMultiplier),
+    }),
 
-    sim_impact_regime: regimeLabels[panel2.minerRegime] || regimeLabels.UNKNOWN,
-    sim_impact_cost_vs_spot: `Custo US$ ${fmtInt.format(
-      panel2.marginalCostUSD
-    )} vs. Spot US$ ${fmtInt.format(panel2.spotPriceUSD)}`,
-    sim_impact_margin: `${spreadSign}${fmtDec1.format(
-      panel2.priceFloorSpreadPct
-    )}% (${fmtDec2.format(panel2.priceToFloorRatio)}× piso)`,
-    sim_impact_cost_usd: `US$ ${fmtInt.format(panel2.marginalCostUSD)} / BTC`,
-    sim_impact_cost_brl: `R$ ${fmtInt.format(panel2.marginalCostBRL)} / BTC`,
-    sim_impact_block_usd: `US$ ${fmtInt.format(panel2.blockElectricCostUSD)}`,
-    sim_impact_attack_usd: `US$ ${fmtInt.format(panel3.attack1hElectricityUSD)} / h`,
+    sim_impact_regime: regimeLabel,
+    sim_impact_cost_vs_spot: t(dict, 'fmt.sim_impact_cost_vs_spot', {
+      cost: F.int.format(panel2.marginalCostUSD),
+      spot: F.int.format(panel2.spotPriceUSD),
+    }),
+    sim_impact_margin: t(dict, 'fmt.sim_impact_margin', {
+      sign: spreadSign,
+      pct: F.dec1.format(panel2.priceFloorSpreadPct),
+      ratio: F.dec2.format(panel2.priceToFloorRatio),
+    }),
+    sim_impact_cost_usd: t(dict, 'fmt.sim_impact_cost_usd', {
+      value: F.int.format(panel2.marginalCostUSD),
+    }),
+    sim_impact_cost_brl: t(dict, 'fmt.sim_impact_cost_brl', {
+      value: F.int.format(panel2.marginalCostBRL),
+    }),
+    sim_impact_block_usd: t(dict, 'fmt.sim_impact_block_usd', {
+      value: F.int.format(panel2.blockElectricCostUSD),
+    }),
+    sim_impact_attack_usd: t(dict, 'fmt.sim_impact_attack_usd', {
+      value: F.int.format(panel3.attack1hElectricityUSD),
+    }),
 
-    // 30-Day Oscilloscope Legend
-    chart_avg_hashrate: `${fmtDec1.format(series.avgHashEHs)} EH/s`,
-    chart_peak_hashrate: `${fmtDec1.format(series.maxHashEHs)} EH/s`,
-    chart_avg_power_gw: `${fmtDec2.format(series.avgPowerGW)} GW`,
-    chart_peak_power_gw: `${fmtDec2.format(series.maxPowerGW)} GW`,
+    // 30-Day Oscilloscope Legend ----------------------------------------------
+    chart_avg_hashrate: t(dict, 'fmt.chart_avg_hashrate', {
+      value: F.dec1.format(series.avgHashEHs),
+    }),
+    chart_peak_hashrate: t(dict, 'fmt.chart_peak_hashrate', {
+      value: F.dec1.format(series.maxHashEHs),
+    }),
+    chart_avg_power_gw: t(dict, 'fmt.chart_avg_power', {
+      value: F.dec2.format(series.avgPowerGW),
+    }),
+    chart_peak_power_gw: t(dict, 'fmt.chart_peak_power', {
+      value: F.dec2.format(series.maxPowerGW),
+    }),
 
-    // Panel 1: Instantaneous Power & 1st/2nd Law
-    network_hashrate_ehs: `${fmtDec2.format(panel1.hashrateEHs)} EH/s`,
-    network_hashrate_sub: `${fmtDec3.format(panel1.hashrateZHs)} ZH/s • Implicado por D: ${fmtDec1.format(
-      panel1.impliedHashrateEHs
-    )} EH/s`,
-    network_power_gw: `${fmtDec2.format(panel1.networkPowerGW)} GW`,
-    network_power_annual_twh: `${fmtDec1.format(panel1.annualEnergyTWh)} TWh/ano • ${fmtInt.format(
-      panel1.networkPowerMW
-    )} MW contínuos`,
-    thermal_dissipation_gjs: `${fmtDec2.format(panel1.thermalDissipationGJs)} GJ/s`,
-    entropy_export_rate: `Ṡ = ${fmtDec2.format(
-      panel1.entropyExportMWPerK
-    )} MW/K (a 300 K) • ${fmtDec1.format(panel1.thermalDissipationTJh)} TJ/h`,
-    itaipu_multiple: `${fmtDec2.format(panel1.itaipuMultiple)}× Itaipu`,
-    itaipu_percent: `${fmtDec1.format(panel1.itaipuPercent)}% da potência nominal de 14,0 GW`,
-    solar_area_continuous_km2: `${fmtDec1.format(panel1.solarAreaContinuousKm2)} km²`,
-    solar_area_peak_km2: `${fmtDec1.format(
-      panel1.solarAreaPeakKm2
-    )} km² em pico solar STC (210 MWp/km² • CF 22%)`,
+    // Panel 1: Instantaneous Power & 1st/2nd Law ------------------------------
+    network_hashrate_ehs: t(dict, 'fmt.net_hashrate_ehs', {
+      value: F.dec2.format(panel1.hashrateEHs),
+    }),
+    network_hashrate_sub: t(dict, 'fmt.net_hashrate_sub', {
+      zh: F.dec3.format(panel1.hashrateZHs),
+      ehs: F.dec1.format(panel1.impliedHashrateEHs),
+    }),
+    network_power_gw: t(dict, 'fmt.net_power_gw', {
+      value: F.dec2.format(panel1.networkPowerGW),
+    }),
+    network_power_annual_twh: t(dict, 'fmt.net_power_annual', {
+      twh: F.dec1.format(panel1.annualEnergyTWh),
+      mw: F.int.format(panel1.networkPowerMW),
+    }),
+    thermal_dissipation_gjs: t(dict, 'fmt.thermal_gjs', {
+      value: F.dec2.format(panel1.thermalDissipationGJs),
+    }),
+    entropy_export_rate: t(dict, 'fmt.entropy_export', {
+      mwk: F.dec2.format(panel1.entropyExportMWPerK),
+      tjh: F.dec1.format(panel1.thermalDissipationTJh),
+    }),
+    itaipu_multiple: t(dict, 'fmt.itaipu_mult', {
+      value: F.dec2.format(panel1.itaipuMultiple),
+    }),
+    itaipu_percent: t(dict, 'fmt.itaipu_pct', {
+      value: F.dec1.format(panel1.itaipuPercent),
+    }),
+    solar_area_continuous_km2: t(dict, 'fmt.solar_cont', {
+      value: F.dec1.format(panel1.solarAreaContinuousKm2),
+    }),
+    solar_area_peak_km2: t(dict, 'fmt.solar_peak', {
+      value: F.dec1.format(panel1.solarAreaPeakKm2),
+    }),
 
-    // Panel 2: Thermodynamic Monetary Backing
-    block_energy_gj: `${fmtDec1.format(panel2.blockEnergyGJ)} GJ`,
-    block_energy_mwh: `${fmtDec2.format(panel2.blockEnergyMWh)} MWh`,
-    block_electric_cost_usd: `US$ ${fmtInt.format(panel2.blockElectricCostUSD)} / bloco`,
-    daily_energy_mwh: `${fmtInt.format(panel2.dailyEnergyMWh)} MWh/dia`,
-    energy_per_btc_mwh: `${fmtDec2.format(panel2.energyPerBTCMWh)} MWh / BTC`,
-    energy_per_btc_gj: `${fmtDec1.format(panel2.energyPerBTCGJ)} GJ / BTC • ${fmtInt.format(
-      panel2.energyPerBTCKWh
-    )} kWh / BTC`,
-    energy_per_sat_j: `${fmtInt.format(panel2.energyPerSatJ)} J / sat`,
-    energy_per_sat_equiv: `${fmtDec2.format(panel2.energyPerSatKJ)} kJ (${fmtDec2.format(
-      panel2.energyPerSatWh
-    )} Wh) • ergue 1 t a ${fmtDec2.format(panel2.satLiftMeters1Ton)} m`,
-    miner_regime_label: regimeLabels[panel2.minerRegime] || regimeLabels.UNKNOWN,
-    marginal_cost_usd: `US$ ${fmtInt.format(panel2.marginalCostUSD)} / BTC`,
-    marginal_cost_brl: `R$ ${fmtInt.format(panel2.marginalCostBRL)} / BTC`,
-    price_to_floor_ratio: `Spot = ${fmtDec2.format(panel2.priceToFloorRatio)}× o piso elétrico`,
-    price_floor_spread: `${spreadSign}${fmtDec1.format(
-      panel2.priceFloorSpreadPct
-    )}% frente ao custo marginal puro`,
+    // Panel 2: Thermodynamic Monetary Backing ---------------------------------
+    block_energy_gj: t(dict, 'fmt.block_energy_gj', {
+      value: F.dec1.format(panel2.blockEnergyGJ),
+    }),
+    block_energy_mwh: t(dict, 'fmt.block_energy_mwh', {
+      value: F.dec2.format(panel2.blockEnergyMWh),
+    }),
+    block_electric_cost_usd: t(dict, 'fmt.block_electric_usd', {
+      value: F.int.format(panel2.blockElectricCostUSD),
+    }),
+    daily_energy_mwh: t(dict, 'fmt.daily_energy_mwh', {
+      value: F.int.format(panel2.dailyEnergyMWh),
+    }),
+    energy_per_btc_mwh: t(dict, 'fmt.energy_per_btc_mwh', {
+      value: F.dec2.format(panel2.energyPerBTCMWh),
+    }),
+    energy_per_btc_gj: t(dict, 'fmt.energy_per_btc_gj', {
+      gj: F.dec1.format(panel2.energyPerBTCGJ),
+      kwh: F.int.format(panel2.energyPerBTCKWh),
+    }),
+    energy_per_sat_j: t(dict, 'fmt.energy_per_sat_j', {
+      value: F.int.format(panel2.energyPerSatJ),
+    }),
+    energy_per_sat_equiv: t(dict, 'fmt.energy_per_sat_equiv', {
+      kj: F.dec2.format(panel2.energyPerSatKJ),
+      wh: F.dec2.format(panel2.energyPerSatWh),
+      m: F.dec2.format(panel2.satLiftMeters1Ton),
+    }),
+    miner_regime_label: regimeLabel,
+    marginal_cost_usd: t(dict, 'fmt.marginal_cost_usd', {
+      value: F.int.format(panel2.marginalCostUSD),
+    }),
+    marginal_cost_brl: t(dict, 'fmt.marginal_cost_brl', {
+      value: F.int.format(panel2.marginalCostBRL),
+    }),
+    price_to_floor_ratio: t(dict, 'fmt.price_to_floor', {
+      value: F.dec2.format(panel2.priceToFloorRatio),
+    }),
+    price_floor_spread: t(dict, 'fmt.price_floor_spread', {
+      sign: spreadSign,
+      pct: F.dec1.format(panel2.priceFloorSpreadPct),
+    }),
 
-    // Panel 3: Thermodynamic Wall & Cyber Defense
-    attack_1h_power_gw: `${fmtDec2.format(panel3.attack1hPowerGW)} GW`,
-    attack_1h_energy_gwh: `${fmtDec2.format(panel3.attack1hEnergyGWh)} GWh`,
-    attack_1h_energy_sub: `${fmtInt.format(panel3.attack1hEnergyGJ)} GJ • US$ ${fmtInt.format(
-      panel3.attack1hElectricityUSD
-    )} em eletricidade/h`,
-    attack_1h_asic_units: `${fmtInt.format(panel3.attack1hAsicUnits)} ASICs`,
-    attack_1h_asic_sub: `${fmtDec2.format(
-      panel3.attack1hAsicMillions
-    )} mi chassis de 3,5 kW (~${fmtDec0Or1(
-      panel3.attack1hUnitHashTHs
-    )} TH/s) • CAPEX ~US$ ${fmtDec1.format(panel3.attack1hHardwareCapexBillionsUSD)} bi`,
-    silicon_multiplier: `${fmtInt.format(panel3.siliconMultiplier)}×`,
-    cloud_attack_power_gw: `${fmtInt.format(panel3.cloudAttackPowerGW)} GW`,
-    cloud_attack_sub: `${fmtDec2.format(panel3.cloudAttackPowerTW)} TW — ${fmtDec1.format(
-      panel3.cloudVsEarthMultiple
-    )}× toda a carga elétrica média da Terra (${fmtInt.format(
-      SI_CONSTANTS.EARTH_MEAN_ELECTRIC_LOAD_GW
-    )} GW)`,
-    energy_per_hash_pj: `${fmtDec2.format(panel3.energyPerHashPJ)} pJ`,
-    landauer_ratio: `${formatScientific(panel3.landauerRatio, 2)} × E_L`,
-    landauer_orders: `${fmtDec2.format(
-      panel3.landauerOrdersOfMagnitude
-    )} ordens acima de E_L = 2,87 × 10⁻²¹ J/bit (T = 300 K)`,
+    // Panel 3: Thermodynamic Wall & Cyber Defense -----------------------------
+    attack_1h_power_gw: t(dict, 'fmt.attack_power_gw', {
+      value: F.dec2.format(panel3.attack1hPowerGW),
+    }),
+    attack_1h_energy_gwh: t(dict, 'fmt.attack_energy_gwh', {
+      value: F.dec2.format(panel3.attack1hEnergyGWh),
+    }),
+    attack_1h_energy_sub: t(dict, 'fmt.attack_energy_sub', {
+      gj: F.int.format(panel3.attack1hEnergyGJ),
+      usd: F.int.format(panel3.attack1hElectricityUSD),
+    }),
+    attack_1h_asic_units: t(dict, 'fmt.attack_asics', {
+      value: F.int.format(panel3.attack1hAsicUnits),
+    }),
+    attack_1h_asic_sub: t(dict, 'fmt.attack_asic_sub', {
+      mi: F.dec2.format(panel3.attack1hAsicMillions),
+      th: F.dec1.format(panel3.attack1hUnitHashTHs),
+      capex: F.dec1.format(panel3.attack1hHardwareCapexBillionsUSD),
+    }),
+    silicon_multiplier: t(dict, 'fmt.silicon_mult', {
+      value: F.int.format(panel3.siliconMultiplier),
+    }),
+    cloud_attack_power_gw: t(dict, 'fmt.cloud_attack_gw', {
+      value: F.int.format(panel3.cloudAttackPowerGW),
+    }),
+    cloud_attack_sub: t(dict, 'fmt.cloud_attack_sub', {
+      tw: F.dec2.format(panel3.cloudAttackPowerTW),
+      mult: F.dec1.format(panel3.cloudVsEarthMultiple),
+      earth: F.int.format(SI_CONSTANTS.EARTH_MEAN_ELECTRIC_LOAD_GW),
+    }),
+    energy_per_hash_pj: t(dict, 'fmt.energy_hash_pj', {
+      value: F.dec2.format(panel3.energyPerHashPJ),
+    }),
+    landauer_ratio: t(dict, 'fmt.landauer_ratio', {
+      value: formatScientific(panel3.landauerRatio, 2, locale),
+    }),
+    landauer_orders: t(dict, 'fmt.landauer_orders', {
+      value: F.dec2.format(panel3.landauerOrdersOfMagnitude),
+    }),
 
     // Panel 4: Computational Abundance (AI) vs. Thermodynamic Scarcity (PoW)
-    joules_per_sat: `${fmtInt.format(panel4.joulesPerSat)} J / sat`,
-    joules_per_sat_sub: `${fmtDec2.format(
-      panel2.energyPerSatKJ
-    )} kJ (${fmtDec2.format(
-      panel2.energyPerSatWh
-    )} Wh) • Custo físico por 10⁻⁸ BTC`,
-    ai_tokens_per_sat: `~${fmtInt.format(panel4.aiTokensPerSat)} tokens / sat`,
-    ai_tokens_per_sat_sub: `~${fmtInt.format(
-      panel4.aiPagesPerSat
-    )} págs. de código/texto (faixa ${fmtInt.format(
-      panel4.aiTokensPerSatMin
-    )}–${fmtInt.format(panel4.aiTokensPerSatMax)})`,
-    ai_compute_cost_ratio: `${fmtDec2.format(
-      panel4.satOrdersOfMagnitude
-    )} ordens / sat`,
-    ai_compute_cost_ratio_sub: `${fmtDec2.format(
-      panel4.btcOrdersOfMagnitude
-    )} ordens / BTC (${formatScientific(
-      panel4.aiTokensPerBTC,
-      2
-    )} tokens) • 1M tokens ≈ US$ ${panel4.ai1mTokensCostUSD.toLocaleString(
-      'pt-BR',
-      { minimumFractionDigits: 4, maximumFractionDigits: 4 }
-    )}`,
-    fiat_hurdle_10y: `−${fmtDec1.format(
-      panel4.hurdle10y.purchasingPowerLossPct
-    )}% em ${panel4.hurdle10y.years} anos`,
-    btc_vs_fiat_inflation: `Expansão Fiat 7,00% a.a. vs. Emissão BTC ${fmtDec2.format(
-      panel4.btcAnnualInflationPct
-    )}% a.a.`,
-    pow_next_halving_floor: `Próx. Halving (2×): ${fmtInt.format(
-      panel4.halvingSteps[1].energyMWh
-    )} MWh • US$ ${fmtInt.format(panel4.halvingSteps[1].floorUSD)} / BTC`,
+    joules_per_sat: t(dict, 'fmt.joules_per_sat', {
+      value: F.int.format(panel4.joulesPerSat),
+    }),
+    joules_per_sat_sub: t(dict, 'fmt.joules_per_sat_sub', {
+      kj: F.dec2.format(panel2.energyPerSatKJ),
+      wh: F.dec2.format(panel2.energyPerSatWh),
+    }),
+    ai_tokens_per_sat: t(dict, 'fmt.ai_tokens_per_sat', {
+      value: F.int.format(panel4.aiTokensPerSat),
+    }),
+    ai_tokens_per_sat_sub: t(dict, 'fmt.ai_tokens_per_sat_sub', {
+      pages: F.int.format(panel4.aiPagesPerSat),
+      min: F.int.format(panel4.aiTokensPerSatMin),
+      max: F.int.format(panel4.aiTokensPerSatMax),
+    }),
+    ai_compute_cost_ratio: t(dict, 'fmt.ai_cost_ratio', {
+      value: F.dec2.format(panel4.satOrdersOfMagnitude),
+    }),
+    ai_compute_cost_ratio_sub: t(dict, 'fmt.ai_cost_ratio_sub', {
+      value: F.dec2.format(panel4.btcOrdersOfMagnitude),
+      tokens: formatScientific(panel4.aiTokensPerBTC, 2, locale),
+      usd: F.dec4.format(panel4.ai1mTokensCostUSD),
+    }),
+    fiat_hurdle_10y: t(dict, 'fmt.fiat_hurdle_10y', {
+      pct: F.dec1.format(panel4.hurdle10y.purchasingPowerLossPct),
+      years: panel4.hurdle10y.years,
+    }),
+    btc_vs_fiat_inflation: t(dict, 'fmt.btc_vs_fiat_inflation', {
+      pct: F.dec2.format(panel4.btcAnnualInflationPct),
+    }),
+    pow_next_halving_floor: t(dict, 'fmt.pow_next_halving_floor', {
+      mwh: F.int.format(panel4.halvingSteps[1].energyMWh),
+      usd: F.int.format(panel4.halvingSteps[1].floorUSD),
+    }),
 
-    // SVG Halving Staircase Labels (compact fit within 166px steps)
-    svg_step0_label: formatSvgStepLabel(panel4.halvingSteps[0]),
-    svg_step1_label: formatSvgStepLabel(panel4.halvingSteps[1]),
-    svg_step2_label: formatSvgStepLabel(panel4.halvingSteps[2]),
-    svg_step3_label: formatSvgStepLabel(panel4.halvingSteps[3]),
+    // SVG Halving Staircase Labels (compact fit within 166px steps) -----------
+    svg_step0_label: formatSvgStepLabel(panel4.halvingSteps[0], F),
+    svg_step1_label: formatSvgStepLabel(panel4.halvingSteps[1], F),
+    svg_step2_label: formatSvgStepLabel(panel4.halvingSteps[2], F),
+    svg_step3_label: formatSvgStepLabel(panel4.halvingSteps[3], F),
 
-    // Property Matrix Live Anchors
-    matrix_btc_j_sat: `${fmtInt.format(panel4.joulesPerSat)} J/sat (${fmtInt.format(
-      panel2.energyPerBTCMWh
-    )} MWh/BTC)`,
-    matrix_btc_inflation: `emissão atual de ${fmtDec2.format(
-      panel4.btcAnnualInflationPct
-    )}% a.a. (${fmtInt.format(panel4.circulatingSupplyBTC)} BTC emitidos)`,
+    // Property Matrix Live Anchors --------------------------------------------
+    matrix_btc_j_sat: t(dict, 'fmt.matrix_btc_j_sat', {
+      sats: F.int.format(panel4.joulesPerSat),
+      mwh: F.int.format(panel2.energyPerBTCMWh),
+    }),
+    matrix_btc_inflation: t(dict, 'fmt.matrix_btc_inflation', {
+      pct: F.dec2.format(panel4.btcAnnualInflationPct),
+      supply: F.int.format(panel4.circulatingSupplyBTC),
+    }),
 
-    // Lightning Network Donation Thermodynamic Equivalence
-    donation_thermodynamic_note: `Lastro atual: 1 sat = ${fmtInt.format(
-      panel2.energyPerSatJ
-    )} Joules • 1.000 sats ≈ ${fmtDec2.format(
-      (panel2.energyPerSatJ * 1000) / 1e6
-    )} MJ (${fmtDec2.format(
-      (panel2.energyPerSatWh * 1000) / 1000
-    )} kWh) de prova física de trabalho.`,
+    // Lightning Network Donation Thermodynamic Equivalence --------------------
+    donation_thermodynamic_note: t(dict, 'fmt.donation_thermo_note', {
+      joules: F.int.format(panel2.energyPerSatJ),
+      mj: F.dec2.format((panel2.energyPerSatJ * 1000) / 1e6),
+      kwh: F.dec2.format((panel2.energyPerSatWh * 1000) / 1000),
+    }),
   };
 }
 
-function fmtDec0Or1(v) {
-  return fmtDec1.format(v);
-}
-
-function formatSvgStepLabel(stepObj) {
+function formatSvgStepLabel(stepObj, F) {
   if (!stepObj) return '';
-  const mwh = fmtInt.format(stepObj.energyMWh);
+  const mwh = F.int.format(stepObj.energyMWh);
   const usd = stepObj.floorUSD;
   const usdCompact =
     usd >= 1_000_000
-      ? `$${fmtDec2.format(usd / 1_000_000)}M`
+      ? `$${F.dec2.format(usd / 1_000_000)}M`
       : usd >= 100_000
-        ? `$${fmtInt.format(usd / 1000)}k`
-        : `$${fmtDec1.format(usd / 1000)}k`;
+        ? `$${F.int.format(usd / 1000)}k`
+        : `$${F.dec1.format(usd / 1000)}k`;
   return `${stepObj.multiplier}×: ${mwh} MWh (${usdCompact})`;
 }
 
@@ -395,8 +673,22 @@ class TelemetryOscilloscope {
     this.series = null;
     this.hoverIndex = -1;
     this.layout = { padL: 58, padR: 58, padT: 20, padB: 30 };
+    this.dict = DEFAULT_PT_FMT;
+    this.locale = 'pt-BR';
+    this.formatters = getFormatters(this.locale);
 
     this.bindEvents();
+  }
+
+  setDict(dict) {
+    this.dict = dict || DEFAULT_PT_FMT;
+    this.locale = (this.dict && this.dict._locale) || 'pt-BR';
+    this.formatters = getFormatters(this.locale);
+    this.draw();
+    if (this.hoverIndex >= 0 && this.tooltip && !this.tooltip.hidden) {
+      const rect = this.canvas.getBoundingClientRect();
+      this.updateTooltip(this.hoverIndex, rect.width);
+    }
   }
 
   bindEvents() {
@@ -436,19 +728,22 @@ class TelemetryOscilloscope {
   updateTooltip(idx, canvasWidth) {
     if (!this.tooltip || !this.series || !this.series.points[idx]) return;
     const pt = this.series.points[idx];
-    const dateStr = new Date(pt.timestamp).toLocaleDateString('pt-BR', {
+    const dateStr = new Date(pt.timestamp).toLocaleDateString(this.locale, {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
       timeZone: 'UTC',
     });
+    const F = this.formatters;
+    const powerFull = t(this.dict, 'fmt.tooltip_power_full', {
+      gw: F.dec2.format(pt.powerGW),
+      gjs: F.dec2.format(pt.thermalGJs),
+    });
 
     this.tooltip.innerHTML =
-      `<div><strong>DATA:</strong> ${dateStr} (UTC)</div>` +
-      `<div><strong>HASHRATE:</strong> ${fmtDec2.format(pt.hashrateEHs)} EH/s</div>` +
-      `<div><strong>POTÊNCIA ATIVA:</strong> ${fmtDec2.format(pt.powerGW)} GW (${fmtDec2.format(
-        pt.thermalGJs
-      )} GJ/s)</div>`;
+      `<div><strong>${t(this.dict, 'fmt.tooltip_date')}</strong> ${dateStr} (UTC)</div>` +
+      `<div><strong>${t(this.dict, 'fmt.tooltip_hashrate')}</strong> ${F.dec2.format(pt.hashrateEHs)} EH/s</div>` +
+      `<div><strong>${t(this.dict, 'fmt.tooltip_power')}</strong> ${powerFull}</div>`;
     this.tooltip.hidden = false;
 
     const plotW = canvasWidth - this.layout.padL - this.layout.padR;
@@ -537,19 +832,19 @@ class TelemetryOscilloscope {
     // Axis unit headers
     ctx.fillStyle = '#686c76';
     ctx.textAlign = 'left';
-    ctx.fillText('EH/s', 8, padT - 6);
+    ctx.fillText(t(this.dict, 'fmt.chart_axis_eh'), 8, padT - 6);
     ctx.fillStyle = '#9a3412';
     ctx.textAlign = 'right';
-    ctx.fillText('POTÊNCIA', width - 8, padT - 6);
+    ctx.fillText(t(this.dict, 'fmt.chart_axis_power'), width - 8, padT - 6);
 
     // 2. X-Axis Date Ticks
     ctx.fillStyle = '#686c76';
     ctx.textAlign = 'center';
     const xTicks = 5;
-    for (let t = 0; t <= xTicks; t++) {
-      const idx = Math.round((t / xTicks) * (n - 1));
+    for (let t_ = 0; t_ <= xTicks; t_++) {
+      const idx = Math.round((t_ / xTicks) * (n - 1));
       const x = xOf(idx);
-      const label = new Date(pts[idx].timestamp).toLocaleDateString('pt-BR', {
+      const label = new Date(pts[idx].timestamp).toLocaleDateString(this.locale, {
         day: '2-digit',
         month: '2-digit',
         timeZone: 'UTC',
@@ -569,7 +864,7 @@ class TelemetryOscilloscope {
       ctx.stroke();
       ctx.fillStyle = '#1e3a8a';
       ctx.textAlign = 'left';
-      ctx.fillText('REFERÊNCIA ITAIPU (14,0 GW)', padL + 6, yItaipu - 5);
+      ctx.fillText(t(this.dict, 'fmt.chart_itaipu_ref'), padL + 6, yItaipu - 5);
       ctx.restore();
     }
 
@@ -665,6 +960,8 @@ function initObservatory() {
           error: null,
         },
     params: savedParams,
+    lang: getCurrentLang(),
+    dict: DEFAULT_PT_FMT,
   };
 
   const sliderEta = document.getElementById('slider-efficiency');
@@ -696,7 +993,7 @@ function initObservatory() {
     syncPresetActiveButtons();
     if (!state.network) return;
     const calc = computeThermodynamics(state.network, state.params);
-    const viewModel = formatMetricsViewModel(calc, state.status);
+    const viewModel = formatMetricsViewModel(calc, state.status, state.dict);
     render(viewModel, calc, state.status);
     if (oscilloscope) {
       oscilloscope.setSeries(calc.series);
@@ -709,6 +1006,58 @@ function initObservatory() {
   } else {
     syncPresetActiveButtons();
   }
+
+  // Language Switching Infrastructure --------------------------------------
+  function updateLangSelectorActive(lang) {
+    document.querySelectorAll('[data-lang]').forEach((btn) => {
+      const isSelected = btn.getAttribute('data-lang') === lang;
+      btn.classList.toggle('active', isSelected);
+      btn.classList.toggle('is-active', isSelected);
+      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    });
+  }
+
+  async function applyLanguage(lang) {
+    setLanguageLoading(true);
+    try {
+      const dict = await loadDict(lang);
+      state.lang = setCurrentLang(lang);
+      state.dict = { ...DEFAULT_PT_FMT, ...dict };
+      applyStaticTranslations(dict);
+      if (oscilloscope) oscilloscope.setDict(state.dict);
+      updateLangSelectorActive(state.lang);
+      // Refresh dynamic UI strings that are set programmatically by JS
+      if (btnRefresh && !btnRefresh.disabled) {
+        const refreshLabel = dict['header.btn_refresh'] || dict.btn_refresh;
+        if (refreshLabel) btnRefresh.textContent = refreshLabel;
+      }
+      if (btnCopyLightning && !btnCopyLightning.classList.contains('is-copied')) {
+        const copyLabel = dict['donation.btn_copy'];
+        if (copyLabel) btnCopyLightning.textContent = copyLabel;
+      }
+      if (typeof updateLightningQr === 'function') {
+        updateLightningQr(currentQrMode);
+      }
+      recomputeAndRender();
+    } catch (err) {
+      console.warn('[i18n] Failed to load dictionary for', lang, err);
+    } finally {
+      setLanguageLoading(false);
+    }
+  }
+
+  // Initial language load: applies static translations + re-renders metrics
+  applyLanguage(state.lang);
+
+  // Language selector buttons
+  document.querySelectorAll('[data-lang]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const lang = btn.getAttribute('data-lang');
+      if (lang && lang !== state.lang) {
+        applyLanguage(lang);
+      }
+    });
+  });
 
   let dragHighlightTimer = null;
   function pulseCoupledHighlight(kind) {
@@ -791,7 +1140,7 @@ function initObservatory() {
     isFetching = true;
     if (btnRefresh) {
       btnRefresh.disabled = true;
-      btnRefresh.textContent = 'SINCRONIZANDO...';
+      btnRefresh.textContent = t(state.dict, 'fmt.btn_syncing');
     }
     try {
       const result = await fetchNetworkTelemetry();
@@ -802,7 +1151,7 @@ function initObservatory() {
       isFetching = false;
       if (btnRefresh) {
         btnRefresh.disabled = false;
-        btnRefresh.textContent = 'ATUALIZAR LEITURA';
+        btnRefresh.textContent = t(state.dict, 'header.btn_refresh');
       }
     }
   }
@@ -868,7 +1217,11 @@ function initObservatory() {
       } catch (err) {
         if (nodeFeedback) {
           nodeFeedback.textContent =
-            err instanceof Error ? err.message : 'URL inválida.';
+            err && typeof err === 'object' && err.i18nKey && state.dict[err.i18nKey]
+              ? t(state.dict, err.i18nKey)
+              : err instanceof Error
+                ? err.message
+                : t(state.dict, 'fmt.invalid_url');
           nodeFeedback.hidden = false;
         }
       }
@@ -880,14 +1233,20 @@ function initObservatory() {
   const btnCopyLightning = document.getElementById('btn-copy-lightning');
   const linkOpenLightning = document.getElementById('link-open-lightning');
 
+  let currentQrMode = 'lud16';
+
   function updateLightningQr(mode = 'lud16') {
+    currentQrMode = mode;
     if (!qrContainer) return;
     const payload =
       mode === 'lnurl'
         ? `LIGHTNING:${lightningAddressToLnurl(LIGHTNING_DONATION_ADDRESS)}`
         : `lightning:${LIGHTNING_DONATION_ADDRESS}`;
     qrContainer.innerHTML = renderQrSvg(payload, {
-      ariaLabel: `QR Code Lightning (${mode.toUpperCase()}) para ${LIGHTNING_DONATION_ADDRESS}`,
+      ariaLabel: t(state.dict, 'fmt.qr_aria', {
+        mode: mode.toUpperCase(),
+        address: LIGHTNING_DONATION_ADDRESS,
+      }),
     });
     if (linkOpenLightning) {
       linkOpenLightning.href =
@@ -937,11 +1296,11 @@ function initObservatory() {
       }
 
       if (copied) {
-        btnCopyLightning.textContent = 'ENDEREÇO COPIADO ✓';
+        btnCopyLightning.textContent = t(state.dict, 'donation.btn_copied');
         btnCopyLightning.classList.add('is-copied');
         if (copyTimer) clearTimeout(copyTimer);
         copyTimer = setTimeout(() => {
-          btnCopyLightning.textContent = 'COPIAR ENDEREÇO';
+          btnCopyLightning.textContent = t(state.dict, 'donation.btn_copy');
           btnCopyLightning.classList.remove('is-copied');
         }, 2200);
       }

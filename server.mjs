@@ -1,10 +1,18 @@
 /**
- * @fileoverview Zero-Dependency Static HTTP Server & Atomic JSON Visit Logger.
+ * @fileoverview Zero-Dependency Static HTTP Server, Atomic JSON Visit Logger
+ *               and SQLite-backed Visit Telemetry REST API.
  *
  * Serves the Bitcoin Thermodynamic Observatory on 127.0.0.1:8080 behind Diode/Proxy
- * and records every real site visit (IP, date, time in America/Sao_Paulo & UTC) to
- * `./visits.json` while blocking external HTTP access (403)
- * to private server/data files.
+ * and records every real site visit (IP, date, time in America/Sao_Paulo & UTC)
+ * to BOTH `./visits.json` (legacy, atomic write) and `./visits.db` (SQLite via
+ * native `node:sqlite` — zero npm, zero native builds). Private files remain
+ * HTTP 403 externally via `FORBIDDEN_BASENAMES`.
+ *
+ * REST endpoints:
+ *   POST /api/visit   — beacon (frontend) OR direct insert (spec schema)
+ *   GET  /api/visits  — paginated list (?page=&limit=&country=&date_from=&date_to=)
+ *   GET  /api/stats   — aggregated metrics for dashboards
+ *   GET  /api/health  — liveness & DB sanity probe
  */
 
 import http from 'node:http';
@@ -13,13 +21,35 @@ import path from 'node:path';
 import net from 'node:net';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {
+  openDatabase,
+  loadOrCreateSalt,
+  migrateFromJson,
+  insertVisit as dbInsertVisit,
+  updateVisitLocation as dbUpdateVisitLocation,
+  upgradeVisitIp as dbUpgradeVisitIp,
+  listVisits as dbListVisits,
+  getStats as dbGetStats,
+  sanitizeVisitForPublic,
+  hashIp,
+} from './db.mjs';
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const VISITS_FILE = path.join(ROOT_DIR, 'visits.json');
+const VISITS_FILE = process.env.VISITS_FILE || path.join(ROOT_DIR, 'visits.json');
+const DB_FILE = process.env.DB_FILE || path.join(ROOT_DIR, 'visits.db');
+const SALT_FILE = process.env.SALT_FILE || path.join(ROOT_DIR, '.visit_salt');
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 8080;
 const TIMEZONE = 'America/Sao_Paulo';
 const DEDUP_WINDOW_MS = 12_000;
+const SERVER_STARTED_AT = Date.now();
+
+// CORS whitelist: same-origin plus the Diode public preview. Add hosts as needed.
+const CORS_ALLOWLIST = new Set([
+  'http://127.0.0.1:8080',
+  'http://localhost:8080',
+]);
+const CORS_ALLOW_SUFFIXES = ['.diode.link'];
 
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -36,6 +66,12 @@ const MIME_TYPES = Object.freeze({
 const FORBIDDEN_BASENAMES = new Set([
   'visits.json',
   'visits.json.tmp',
+  'visits.db',
+  'visits.db-journal',
+  'visits.db-wal',
+  'visits.db-shm',
+  '.visit_salt',
+  'db.mjs',
   'server.mjs',
   'agents.md',
   'gemini.md',
@@ -212,10 +248,75 @@ function enrichVisitLocationAsync(entry) {
     .then((loc) => {
       if (loc) {
         entry.location = loc;
+        if (db && entry.id) dbUpdateVisitLocation(db, entry.id, loc);
         return persistVisitStore();
       }
     })
     .catch(() => {});
+}
+
+/* ------------------------------------------------------------------ */
+/*                      SQLITE INITIALIZATION                         */
+/* ------------------------------------------------------------------ */
+
+let db = null;
+let salt = null;
+
+function initDatabaseLayer() {
+  salt = loadOrCreateSalt(SALT_FILE);
+  db = openDatabase(DB_FILE);
+  // Import the legacy JSON log into SQLite (idempotent on UUID).
+  try {
+    const legacy = visitStore?.visits || [];
+    if (legacy.length > 0) {
+      const { inserted, skipped } = migrateFromJson(db, legacy, salt);
+      console.log(
+        `[visits-db] Migração visits.json → visits.db: inseridas=${inserted} ignoradas=${skipped}`
+      );
+    } else {
+      console.log('[visits-db] Nenhum registro legado para migrar.');
+    }
+  } catch (err) {
+    console.error('[visits-db] Falha ao migrar visits.json:', err);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*                    RATE LIMITER (in-memory sliding)                */
+/* ------------------------------------------------------------------ */
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMITS = Object.freeze({
+  '/api/visit': 30,
+  '/api/visits': 60,
+  '/api/stats': 60,
+  '/api/health': 120,
+});
+const rateBuckets = new Map();
+
+function checkRateLimit(bucketKey, limit) {
+  const now = Date.now();
+  const arr = rateBuckets.get(bucketKey) || [];
+  // Drop timestamps outside the sliding window
+  const fresh = arr.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+  if (fresh.length >= limit) {
+    rateBuckets.set(bucketKey, fresh);
+    const retryAfter = Math.ceil(
+      (RATE_LIMIT_WINDOW_MS - (now - fresh[0])) / 1000
+    );
+    return { ok: false, retryAfter: Math.max(1, retryAfter) };
+  }
+  fresh.push(now);
+  rateBuckets.set(bucketKey, fresh);
+  // Occasional cleanup of stale keys to keep the map bounded
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) {
+      if (v.length === 0 || now - v[v.length - 1] > RATE_LIMIT_WINDOW_MS * 5) {
+        rateBuckets.delete(k);
+      }
+    }
+  }
+  return { ok: true };
 }
 
 // Serialized state & atomic file persistence
@@ -313,6 +414,7 @@ async function recordOrUpgradeVisit({
       if (entry.id === visitId) {
         entry.ip = validClientIp;
         await persistVisitStore();
+        if (db) dbUpgradeVisitIp(db, entry.id, validClientIp, hashIp(validClientIp, salt));
         enrichVisitLocationAsync(entry);
         return { recorded: true, needsClientIp: false, visitId: entry.id };
       }
@@ -333,6 +435,7 @@ async function recordOrUpgradeVisit({
       if (isLoopbackOrPrivateIp(prev.ip) && !isLoopbackOrPrivateIp(effectiveIp)) {
         prev.ip = effectiveIp;
         await persistVisitStore();
+        if (db) dbUpgradeVisitIp(db, prev.id, effectiveIp, hashIp(effectiveIp, salt));
         enrichVisitLocationAsync(prev);
       }
       return {
@@ -343,7 +446,7 @@ async function recordOrUpgradeVisit({
     }
   }
 
-  // Case 3: Append new visit entry
+  // Case 3: Append new visit entry (dual-write: visits.json + visits.db)
   const id = crypto.randomUUID();
   const entry = {
     id,
@@ -359,6 +462,26 @@ async function recordOrUpgradeVisit({
 
   visitStore.visits.push(entry);
   await persistVisitStore();
+
+  if (db) {
+    try {
+      dbInsertVisit(db, {
+        uuid: entry.id,
+        ip_address: entry.ip,
+        ip_hash: hashIp(entry.ip, salt),
+        user_agent: entry.userAgent,
+        referrer: null,
+        page_views: 1,
+        path: entry.path,
+        created_at: entry.timestampUtc,
+        last_seen: entry.timestampUtc,
+        metadata: { source: 'beacon', timezone: TIMEZONE },
+      });
+    } catch (err) {
+      console.error('[visits-db] Falha ao inserir visita no SQLite:', err);
+    }
+  }
+
   enrichVisitLocationAsync(entry);
 
   return {
@@ -370,6 +493,94 @@ async function recordOrUpgradeVisit({
 
 function reqIsInternalProbe(ua) {
   return ua.includes('InternalHealthCheck/1.0');
+}
+
+/* ------------------------------------------------------------------ */
+/*                         API HELPERS                                */
+/* ------------------------------------------------------------------ */
+
+function resolveCorsOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin || typeof origin !== 'string') return null;
+  if (CORS_ALLOWLIST.has(origin)) return origin;
+  try {
+    const { hostname } = new URL(origin);
+    if (CORS_ALLOW_SUFFIXES.some((s) => hostname.endsWith(s))) return origin;
+  } catch (_) {
+    return null;
+  }
+  return null;
+}
+
+function writeJson(req, res, status, payload) {
+  const corsOrigin = resolveCorsOrigin(req);
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Vary: 'Origin',
+  };
+  if (corsOrigin) {
+    headers['Access-Control-Allow-Origin'] = corsOrigin;
+    headers['Access-Control-Allow-Credentials'] = 'false';
+  }
+  res.writeHead(status, headers);
+  res.end(JSON.stringify(payload));
+}
+
+function writeJsonError(req, res, status, code, message, extra = {}) {
+  writeJson(req, res, status, { success: false, error: { code, message, ...extra } });
+}
+
+function handleCorsPreflight(req, res) {
+  const corsOrigin = resolveCorsOrigin(req);
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '600',
+    Vary: 'Origin',
+  };
+  if (corsOrigin) headers['Access-Control-Allow-Origin'] = corsOrigin;
+  res.writeHead(204, headers);
+  res.end();
+}
+
+function applyRateLimit(req, res, bucketPath) {
+  const limit = RATE_LIMITS[bucketPath];
+  if (!limit) return true;
+  const ip = extractRequestIp(req);
+  const { ok, retryAfter } = checkRateLimit(`${bucketPath}|${ip}`, limit);
+  if (!ok) {
+    res.setHeader?.('Retry-After', String(retryAfter));
+    writeJsonError(req, res, 429, 'rate_limited', 'Too many requests', {
+      retry_after_seconds: retryAfter,
+    });
+    return false;
+  }
+  return true;
+}
+
+function hasNewSchemaMarkers(body) {
+  if (!body || typeof body !== 'object') return false;
+  return (
+    typeof body.ip_address === 'string' ||
+    typeof body.user_agent === 'string' ||
+    typeof body.referrer === 'string' ||
+    typeof body.country === 'string' ||
+    typeof body.city === 'string' ||
+    body.metadata !== undefined
+  );
+}
+
+function parseQuery(parsedUrl) {
+  const q = parsedUrl.searchParams;
+  return {
+    page: q.get('page') || undefined,
+    limit: q.get('limit') || undefined,
+    country: q.get('country') || undefined,
+    countryCode: q.get('country_code') || undefined,
+    dateFrom: q.get('date_from') || undefined,
+    dateTo: q.get('date_to') || undefined,
+  };
 }
 
 function readJsonBody(req, maxBytes = 4096) {
@@ -400,9 +611,80 @@ const server = http.createServer(async (req, res) => {
     const parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = decodeURIComponent(parsedUrl.pathname);
 
-    // 1. Visit Beacon API (`POST /api/visit`)
+    // CORS preflight for all /api/* endpoints
+    if (req.method === 'OPTIONS' && pathname.startsWith('/api/')) {
+      handleCorsPreflight(req, res);
+      return;
+    }
+
+    // 1a. Visit Beacon API (`POST /api/visit`) — accepts BOTH the legacy
+    //     frontend beacon payload `{path, visitId, clientIp}` AND the
+    //     richer direct-insert schema `{ip_address, user_agent, referrer,
+    //     country, region, city, latitude, longitude, metadata}`.
     if (pathname === '/api/visit' && req.method === 'POST') {
-      const body = await readJsonBody(req);
+      if (!applyRateLimit(req, res, '/api/visit')) return;
+
+      const body = await readJsonBody(req, 16 * 1024);
+
+      // Branch A: NEW schema — direct DB insert from trusted upstream caller.
+      // The HTTP-observed IP is still captured as the authoritative source;
+      // the body-supplied ip_address is kept as metadata.reported_ip to
+      // avoid trusting client-forged addresses.
+      if (hasNewSchemaMarkers(body)) {
+        if (!db) {
+          writeJsonError(req, res, 503, 'db_unavailable', 'Database not initialized');
+          return;
+        }
+        const observedIp = extractRequestIp(req);
+        const ipAddress =
+          typeof body.ip_address === 'string' && body.ip_address.trim()
+            ? body.ip_address.trim().slice(0, 64)
+            : observedIp;
+        const userAgent =
+          typeof body.user_agent === 'string'
+            ? body.user_agent.slice(0, 500)
+            : req.headers['user-agent'] || null;
+
+        try {
+          const result = dbInsertVisit(db, {
+            ip_address: ipAddress,
+            ip_hash: hashIp(ipAddress, salt),
+            user_agent: userAgent,
+            referrer: typeof body.referrer === 'string' ? body.referrer.slice(0, 500) : null,
+            country: typeof body.country === 'string' ? body.country.slice(0, 80) : null,
+            country_code:
+              typeof body.country_code === 'string' ? body.country_code.slice(0, 8) : null,
+            region: typeof body.region === 'string' ? body.region.slice(0, 120) : null,
+            region_code:
+              typeof body.region_code === 'string' ? body.region_code.slice(0, 16) : null,
+            city: typeof body.city === 'string' ? body.city.slice(0, 120) : null,
+            latitude: Number.isFinite(Number(body.latitude)) ? Number(body.latitude) : null,
+            longitude: Number.isFinite(Number(body.longitude)) ? Number(body.longitude) : null,
+            page_views: Number.isInteger(body.page_views) ? body.page_views : 1,
+            visit_duration: Number.isInteger(body.visit_duration) ? body.visit_duration : null,
+            path: typeof body.path === 'string' ? body.path.slice(0, 120) : null,
+            metadata: {
+              ...(body.metadata && typeof body.metadata === 'object' ? body.metadata : {}),
+              observed_ip: observedIp,
+              reported_ip: typeof body.ip_address === 'string' ? body.ip_address : null,
+              source: 'api',
+            },
+          });
+          writeJson(req, res, 201, {
+            success: true,
+            visit_id: result.id,
+            uuid: result.uuid,
+            message: result.inserted ? 'Visit recorded' : 'Visit already existed',
+          });
+        } catch (err) {
+          console.error('[api] POST /api/visit (new schema) error:', err);
+          writeJsonError(req, res, 500, 'internal_error', 'Failed to record visit');
+        }
+        return;
+      }
+
+      // Branch B: LEGACY frontend beacon path. Preserves the response shape
+      // `{ok, needsClientIp, visitId}` consumed by js/main.js:recordSiteVisit().
       const serverIp = extractRequestIp(req);
       const result = await recordOrUpgradeVisit({
         serverIp,
@@ -412,17 +694,78 @@ const server = http.createServer(async (req, res) => {
         userAgent: req.headers['user-agent'] || '',
       });
 
-      res.writeHead(200, {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store',
+      writeJson(req, res, 200, {
+        ok: true,
+        success: true,
+        needsClientIp: result.needsClientIp,
+        visitId: result.visitId,
+        visit_id: result.visitId,
       });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          needsClientIp: result.needsClientIp,
-          visitId: result.visitId,
-        })
-      );
+      return;
+    }
+
+    // 1b. GET /api/visits — paginated listing with public IP masking
+    if (pathname === '/api/visits' && req.method === 'GET') {
+      if (!applyRateLimit(req, res, '/api/visits')) return;
+      if (!db) {
+        writeJsonError(req, res, 503, 'db_unavailable', 'Database not initialized');
+        return;
+      }
+      try {
+        const q = parseQuery(parsedUrl);
+        const listing = dbListVisits(db, q);
+        writeJson(req, res, 200, {
+          success: true,
+          page: listing.page,
+          limit: listing.limit,
+          total: listing.total,
+          visits: listing.visits.map(sanitizeVisitForPublic),
+        });
+      } catch (err) {
+        console.error('[api] GET /api/visits error:', err);
+        writeJsonError(req, res, 500, 'internal_error', 'Failed to list visits');
+      }
+      return;
+    }
+
+    // 1c. GET /api/stats — aggregated metrics
+    if (pathname === '/api/stats' && req.method === 'GET') {
+      if (!applyRateLimit(req, res, '/api/stats')) return;
+      if (!db) {
+        writeJsonError(req, res, 503, 'db_unavailable', 'Database not initialized');
+        return;
+      }
+      try {
+        writeJson(req, res, 200, { success: true, ...dbGetStats(db) });
+      } catch (err) {
+        console.error('[api] GET /api/stats error:', err);
+        writeJsonError(req, res, 500, 'internal_error', 'Failed to compute stats');
+      }
+      return;
+    }
+
+    // 1d. GET /api/health — liveness, uptime and DB sanity
+    if (pathname === '/api/health' && req.method === 'GET') {
+      if (!applyRateLimit(req, res, '/api/health')) return;
+      const uptimeSeconds = Math.floor((Date.now() - SERVER_STARTED_AT) / 1000);
+      let dbOk = false;
+      let rowCount = null;
+      try {
+        if (db) {
+          rowCount = Number(db.prepare('SELECT COUNT(*) AS n FROM visits').get().n);
+          dbOk = true;
+        }
+      } catch (err) {
+        console.error('[api] GET /api/health DB probe failed:', err);
+      }
+      writeJson(req, res, dbOk ? 200 : 503, {
+        success: dbOk,
+        status: dbOk ? 'ok' : 'degraded',
+        uptime_seconds: uptimeSeconds,
+        database: { connected: dbOk, visit_count: rowCount },
+        json_log: { visits: visitStore.visits.length },
+        timestamp: new Date().toISOString(),
+      });
       return;
     }
 
@@ -513,8 +856,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 await initVisitStore();
+initDatabaseLayer();
 server.listen(PORT, HOST, () => {
   console.log(
-    `[btc-thermo-server] Escutando em http://${HOST}:${PORT} (visits -> ${VISITS_FILE})`
+    `[btc-thermo-server] Escutando em http://${HOST}:${PORT} (visits -> ${VISITS_FILE} + ${DB_FILE})`
   );
 });

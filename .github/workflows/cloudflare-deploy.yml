@@ -1,0 +1,28 @@
+name: Cloudflare Pages Deploy Check
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Validate Static Site Structure
+        run: |
+          echo "Validating static site structure..."
+          ls -la
+          echo "HTML files:"
+          find . -name "*.html" -type f
+          echo "CSS files:"
+          find . -name "*.css" -type f
+          echo "JS files:"
+          find . -name "*.js" -type f | head -10
+          
+      - name: Check Cloudflare Pages Configuration
+        run: |
+          echo "Current Cloudflare Pages should use:"
+          echo "- Framework preset: None"
+          echo "- Build command: (empty)"
+          echo "- Build output directory: /"
