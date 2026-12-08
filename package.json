@@ -1,0 +1,13 @@
+{
+  "name": "bitcoin-thermodynamic-observatory",
+  "version": "1.0.0",
+  "description": "Bitcoin Thermodynamics Observatory - Static Site",
+  "type": "commonjs",
+  "scripts": {
+    "build": "echo 'Static HTML/CSS/JS site - no build step required' && exit 0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}
