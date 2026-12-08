@@ -10,3 +10,4 @@ visits.json.tmp
 *.log
 .DS_Store
 Thumbs.db
+.diode-tunnel/
