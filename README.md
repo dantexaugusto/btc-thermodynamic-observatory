@@ -97,6 +97,17 @@ python3 -m http.server 8080
 
 Acesse `http://localhost:8080` no navegador. Para deploy em produção, basta publicar a raiz do diretório diretamente no **Nginx**, **Cloudflare Pages** ou **GitHub Pages**.
 
+### 4.1. Deploy no Cloudflare Pages
+
+Como se trata de um site 100% estático, a configuração correta na dashboard do Cloudflare Pages (**Settings → Build & Deploy**) é:
+
+- **Framework preset:** `None`
+- **Build command:** `npm run build` (ou vazio)
+- **Build output directory:** `/` (raiz)
+- **Node version:** `18+`
+
+O `package.json` existe apenas para compatibilidade com o runner do Cloudflare Pages: o script `build` imprime uma mensagem e sai com código `0`. Existe também um alias `buid` apontando para `build` como *safety net* contra o typo comum `npm run buid` no campo "Build command" — use `build` como forma canônica.
+
 ---
 
 ## 5. Conectando a um Node Próprio (Mempool / Esplora / Electrs)

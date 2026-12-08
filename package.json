@@ -4,7 +4,8 @@
   "description": "Bitcoin Thermodynamics Observatory - Static Site",
   "type": "module",
   "scripts": {
-    "build": "echo 'Static HTML/CSS/JS site - no build step required' && exit 0"
+    "build": "echo 'Static HTML/CSS/JS site - no build step required' && exit 0",
+    "buid": "npm run build"
   },
   "engines": {
     "node": ">=18"
