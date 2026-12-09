@@ -32,7 +32,19 @@ import {
   getStats as dbGetStats,
   sanitizeVisitForPublic,
   hashIp,
+  getVisitsTable,
+  VISITS_TABLES,
 } from './db.mjs';
+
+/** Converts an internal table name into the semantic 'source' label. */
+function tableToSource(tableName) {
+  return tableName === 'production_visits' ? 'production' : 'staging';
+}
+
+/** Converts an entry.source value back into a physical table name. */
+function sourceToTable(source) {
+  return source === 'production' ? 'production_visits' : 'visits';
+}
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const VISITS_FILE = process.env.VISITS_FILE || path.join(ROOT_DIR, 'visits.json');
@@ -244,11 +256,12 @@ function enrichVisitLocationAsync(entry) {
   if (!entry || !entry.ip || isLoopbackOrPrivateIp(entry.ip) || entry.location) {
     return;
   }
+  const tableName = sourceToTable(entry.source);
   lookupGeoIp(entry.ip)
     .then((loc) => {
       if (loc) {
         entry.location = loc;
-        if (db && entry.id) dbUpdateVisitLocation(db, entry.id, loc);
+        if (db && entry.id) dbUpdateVisitLocation(db, entry.id, loc, tableName);
         return persistVisitStore();
       }
     })
@@ -382,6 +395,13 @@ function persistVisitStore() {
 /**
  * Records a page visit (deduplicating rapid GET / + POST /api/visit pairs)
  * or upgrades a loopback tunnel IP when the client resolves its public IP.
+ *
+ * `tableName` routes the DB write to either `visits` (staging) or
+ * `production_visits` (live traffic from bitcoin.thermometron.site). It is
+ * picked by the caller via `getVisitsTable(req)` so this function stays
+ * decoupled from HTTP internals. The decision is also mirrored on the
+ * in-memory entry as `entry.source` ('staging' | 'production') so async
+ * enrichment and later IP upgrades route to the correct table.
  */
 async function recordOrUpgradeVisit({
   serverIp,
@@ -389,10 +409,12 @@ async function recordOrUpgradeVisit({
   visitId,
   pathname,
   userAgent,
+  tableName = 'visits',
 }) {
   const now = new Date();
   const nowMs = now.getTime();
   const safeUa = String(userAgent || '').slice(0, 220);
+  const source = tableToSource(tableName);
 
   // Ignore internal curl/uptime probes from localhost CLI verification if marked
   if (reqIsInternalProbe(safeUa)) {
@@ -414,7 +436,8 @@ async function recordOrUpgradeVisit({
       if (entry.id === visitId) {
         entry.ip = validClientIp;
         await persistVisitStore();
-        if (db) dbUpgradeVisitIp(db, entry.id, validClientIp, hashIp(validClientIp, salt));
+        const entryTable = sourceToTable(entry.source);
+        if (db) dbUpgradeVisitIp(db, entry.id, validClientIp, hashIp(validClientIp, salt), entryTable);
         enrichVisitLocationAsync(entry);
         return { recorded: true, needsClientIp: false, visitId: entry.id };
       }
@@ -435,7 +458,8 @@ async function recordOrUpgradeVisit({
       if (isLoopbackOrPrivateIp(prev.ip) && !isLoopbackOrPrivateIp(effectiveIp)) {
         prev.ip = effectiveIp;
         await persistVisitStore();
-        if (db) dbUpgradeVisitIp(db, prev.id, effectiveIp, hashIp(effectiveIp, salt));
+        const prevTable = sourceToTable(prev.source);
+        if (db) dbUpgradeVisitIp(db, prev.id, effectiveIp, hashIp(effectiveIp, salt), prevTable);
         enrichVisitLocationAsync(prev);
       }
       return {
@@ -458,6 +482,7 @@ async function recordOrUpgradeVisit({
     timestampUtc: now.toISOString(),
     path: pathname || '/',
     userAgent: safeUa,
+    source, // 'production' | 'staging' — drives downstream table routing
   };
 
   visitStore.visits.push(entry);
@@ -465,18 +490,22 @@ async function recordOrUpgradeVisit({
 
   if (db) {
     try {
-      dbInsertVisit(db, {
-        uuid: entry.id,
-        ip_address: entry.ip,
-        ip_hash: hashIp(entry.ip, salt),
-        user_agent: entry.userAgent,
-        referrer: null,
-        page_views: 1,
-        path: entry.path,
-        created_at: entry.timestampUtc,
-        last_seen: entry.timestampUtc,
-        metadata: { source: 'beacon', timezone: TIMEZONE },
-      });
+      dbInsertVisit(
+        db,
+        {
+          uuid: entry.id,
+          ip_address: entry.ip,
+          ip_hash: hashIp(entry.ip, salt),
+          user_agent: entry.userAgent,
+          referrer: null,
+          page_views: 1,
+          path: entry.path,
+          created_at: entry.timestampUtc,
+          last_seen: entry.timestampUtc,
+          metadata: { source: 'beacon', env: source, timezone: TIMEZONE },
+        },
+        tableName
+      );
     } catch (err) {
       console.error('[visits-db] Falha ao inserir visita no SQLite:', err);
     }
@@ -635,6 +664,7 @@ const server = http.createServer(async (req, res) => {
           writeJsonError(req, res, 503, 'db_unavailable', 'Database not initialized');
           return;
         }
+        const tableName = getVisitsTable(req);
         const observedIp = extractRequestIp(req);
         const ipAddress =
           typeof body.ip_address === 'string' && body.ip_address.trim()
@@ -646,34 +676,41 @@ const server = http.createServer(async (req, res) => {
             : req.headers['user-agent'] || null;
 
         try {
-          const result = dbInsertVisit(db, {
-            ip_address: ipAddress,
-            ip_hash: hashIp(ipAddress, salt),
-            user_agent: userAgent,
-            referrer: typeof body.referrer === 'string' ? body.referrer.slice(0, 500) : null,
-            country: typeof body.country === 'string' ? body.country.slice(0, 80) : null,
-            country_code:
-              typeof body.country_code === 'string' ? body.country_code.slice(0, 8) : null,
-            region: typeof body.region === 'string' ? body.region.slice(0, 120) : null,
-            region_code:
-              typeof body.region_code === 'string' ? body.region_code.slice(0, 16) : null,
-            city: typeof body.city === 'string' ? body.city.slice(0, 120) : null,
-            latitude: Number.isFinite(Number(body.latitude)) ? Number(body.latitude) : null,
-            longitude: Number.isFinite(Number(body.longitude)) ? Number(body.longitude) : null,
-            page_views: Number.isInteger(body.page_views) ? body.page_views : 1,
-            visit_duration: Number.isInteger(body.visit_duration) ? body.visit_duration : null,
-            path: typeof body.path === 'string' ? body.path.slice(0, 120) : null,
-            metadata: {
-              ...(body.metadata && typeof body.metadata === 'object' ? body.metadata : {}),
-              observed_ip: observedIp,
-              reported_ip: typeof body.ip_address === 'string' ? body.ip_address : null,
-              source: 'api',
+          const result = dbInsertVisit(
+            db,
+            {
+              ip_address: ipAddress,
+              ip_hash: hashIp(ipAddress, salt),
+              user_agent: userAgent,
+              referrer: typeof body.referrer === 'string' ? body.referrer.slice(0, 500) : null,
+              country: typeof body.country === 'string' ? body.country.slice(0, 80) : null,
+              country_code:
+                typeof body.country_code === 'string' ? body.country_code.slice(0, 8) : null,
+              region: typeof body.region === 'string' ? body.region.slice(0, 120) : null,
+              region_code:
+                typeof body.region_code === 'string' ? body.region_code.slice(0, 16) : null,
+              city: typeof body.city === 'string' ? body.city.slice(0, 120) : null,
+              latitude: Number.isFinite(Number(body.latitude)) ? Number(body.latitude) : null,
+              longitude: Number.isFinite(Number(body.longitude)) ? Number(body.longitude) : null,
+              page_views: Number.isInteger(body.page_views) ? body.page_views : 1,
+              visit_duration: Number.isInteger(body.visit_duration) ? body.visit_duration : null,
+              path: typeof body.path === 'string' ? body.path.slice(0, 120) : null,
+              metadata: {
+                ...(body.metadata && typeof body.metadata === 'object' ? body.metadata : {}),
+                observed_ip: observedIp,
+                reported_ip: typeof body.ip_address === 'string' ? body.ip_address : null,
+                env: tableToSource(tableName),
+                source: 'api',
+              },
             },
-          });
+            tableName
+          );
           writeJson(req, res, 201, {
             success: true,
             visit_id: result.id,
             uuid: result.uuid,
+            table: result.table,
+            env: tableToSource(result.table),
             message: result.inserted ? 'Visit recorded' : 'Visit already existed',
           });
         } catch (err) {
@@ -686,12 +723,14 @@ const server = http.createServer(async (req, res) => {
       // Branch B: LEGACY frontend beacon path. Preserves the response shape
       // `{ok, needsClientIp, visitId}` consumed by js/main.js:recordSiteVisit().
       const serverIp = extractRequestIp(req);
+      const tableName = getVisitsTable(req);
       const result = await recordOrUpgradeVisit({
         serverIp,
         clientIp: typeof body.clientIp === 'string' ? body.clientIp : '',
         visitId: typeof body.visitId === 'string' ? body.visitId : '',
         pathname: typeof body.path === 'string' ? body.path.slice(0, 120) : '/',
         userAgent: req.headers['user-agent'] || '',
+        tableName,
       });
 
       writeJson(req, res, 200, {
@@ -700,11 +739,13 @@ const server = http.createServer(async (req, res) => {
         needsClientIp: result.needsClientIp,
         visitId: result.visitId,
         visit_id: result.visitId,
+        env: tableToSource(tableName),
       });
       return;
     }
 
-    // 1b. GET /api/visits — paginated listing with public IP masking
+    // 1b. GET /api/visits — paginated listing with public IP masking.
+    //     Accepts `?filter=production|staging|all` (default: all).
     if (pathname === '/api/visits' && req.method === 'GET') {
       if (!applyRateLimit(req, res, '/api/visits')) return;
       if (!db) {
@@ -713,9 +754,11 @@ const server = http.createServer(async (req, res) => {
       }
       try {
         const q = parseQuery(parsedUrl);
-        const listing = dbListVisits(db, q);
+        const filter = parsedUrl.searchParams.get('filter') || 'all';
+        const listing = dbListVisits(db, { ...q, filter });
         writeJson(req, res, 200, {
           success: true,
+          filter: listing.filter,
           page: listing.page,
           limit: listing.limit,
           total: listing.total,
@@ -728,7 +771,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 1c. GET /api/stats — aggregated metrics
+    // 1c. GET /api/stats — aggregated metrics.
+    //     Accepts `?filter=production|staging|all` (default: all).
     if (pathname === '/api/stats' && req.method === 'GET') {
       if (!applyRateLimit(req, res, '/api/stats')) return;
       if (!db) {
@@ -736,7 +780,8 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       try {
-        writeJson(req, res, 200, { success: true, ...dbGetStats(db) });
+        const filter = parsedUrl.searchParams.get('filter') || 'all';
+        writeJson(req, res, 200, { success: true, ...dbGetStats(db, filter) });
       } catch (err) {
         console.error('[api] GET /api/stats error:', err);
         writeJsonError(req, res, 500, 'internal_error', 'Failed to compute stats');
@@ -744,15 +789,22 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 1d. GET /api/health — liveness, uptime and DB sanity
+    // 1d. GET /api/health — liveness, uptime and DB sanity (per-table counts).
     if (pathname === '/api/health' && req.method === 'GET') {
       if (!applyRateLimit(req, res, '/api/health')) return;
       const uptimeSeconds = Math.floor((Date.now() - SERVER_STARTED_AT) / 1000);
       let dbOk = false;
       let rowCount = null;
+      const perTable = {};
       try {
         if (db) {
-          rowCount = Number(db.prepare('SELECT COUNT(*) AS n FROM visits').get().n);
+          let total = 0;
+          for (const t of VISITS_TABLES) {
+            const n = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n) || 0;
+            perTable[t] = n;
+            total += n;
+          }
+          rowCount = total;
           dbOk = true;
         }
       } catch (err) {
@@ -762,7 +814,7 @@ const server = http.createServer(async (req, res) => {
         success: dbOk,
         status: dbOk ? 'ok' : 'degraded',
         uptime_seconds: uptimeSeconds,
-        database: { connected: dbOk, visit_count: rowCount },
+        database: { connected: dbOk, visit_count: rowCount, per_table: perTable },
         json_log: { visits: visitStore.visits.length },
         timestamp: new Date().toISOString(),
       });
@@ -815,12 +867,14 @@ const server = http.createServer(async (req, res) => {
     // 3. Log HTML page visits on GET / or /index.html
     if (req.method === 'GET' && ext === '.html') {
       const serverIp = extractRequestIp(req);
+      const tableName = getVisitsTable(req);
       await recordOrUpgradeVisit({
         serverIp,
         clientIp: '',
         visitId: '',
         pathname,
         userAgent: req.headers['user-agent'] || '',
+        tableName,
       });
     }
 

@@ -1,5 +1,7 @@
 #!/bin/bash
-# test.sh - Script de testes automatizados da API SQLite
+# test.sh - Executa toda a suíte de testes automatizados da API SQLite.
+#   1. test-api.mjs         → Unitários, integração, segurança e carga.
+#   2. test-dual-tables.mjs → Roteamento staging/production e filtros por ambiente.
 
 set -e
 
@@ -10,7 +12,11 @@ if ! command -v node &> /dev/null; then
     exit 1
 fi
 
-echo "🚀 Executando suíte de testes..."
+echo "🚀 Suíte principal (test-api.mjs)..."
 node test-api.mjs "$@"
+
+echo
+echo "🧭 Suíte dual-table staging/production (test-dual-tables.mjs)..."
+node test-dual-tables.mjs
 
 echo "✅ Todos os testes passaram!"
